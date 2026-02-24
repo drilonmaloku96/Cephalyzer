@@ -1,0 +1,10 @@
+{
+  "version": "1.0",
+  "metadata": {
+    "fileName": "test.ceph",
+    "application": "Cephalometric Analysis Tool"
+  },
+  "points": [],
+  "lines": [],
+  "angles": []
+}

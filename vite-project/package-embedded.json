@@ -1,0 +1,46 @@
+{
+  "name": "cephalometric-analyzer-embedded",
+  "productName": "Cephalometric Analyzer",
+  "description": "Professional cephalometric analysis application - Embedded Version",
+  "version": "1.0.0",
+  "main": "electron-embedded.cjs",
+  "author": {
+    "name": "Cephalometric Solutions",
+    "email": "info@cephalometric.com"
+  },
+  "build": {
+    "appId": "com.cephalometric.analyzer.embedded",
+    "productName": "Cephalometric Analyzer",
+    "directories": {
+      "output": "dist-electron-embedded"
+    },
+    "files": [
+      "electron-embedded.cjs",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable", 
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "public/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "artifactName": "${productName}-Embedded-Windows-v${version}.${ext}",
+      "compression": "maximum"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "public/icon.ico",
+      "uninstallerIcon": "public/icon.ico"
+    }
+  }
+}

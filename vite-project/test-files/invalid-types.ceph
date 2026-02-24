@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "metadata": {},
+  "points": [
+    {
+      "id": 12345,
+      "name": "",
+      "x": "not a number",
+      "y": "also not a number",
+      "type": "invalid_type",
+      "visible": "should be boolean",
+      "imageId": "img-1"
+    },
+    {
+      "id": "point-2",
+      "name": "ValidPoint",
+      "x": 100,
+      "y": 200,
+      "type": "standard",
+      "visible": true,
+      "imageId": "img-1"
+    }
+  ],
+  "lines": [],
+  "angles": []
+}

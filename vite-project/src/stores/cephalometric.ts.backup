@@ -1,0 +1,2353 @@
+import { create } from 'zustand'
+import { devtools } from 'zustand/middleware'
+import { 
+  Point, 
+  Line, 
+  Angle, 
+  Distance,
+  CephalometricImage, 
+  ReferenceScale, 
+  Template,
+  ViewportTransform,
+  MeasurementDescription,
+  AnalysisStandard
+} from '../types/cephalometric'
+import { findLineIntersection, findPerpendicularIntersection, calculateAngleBetweenPoints, calculateAngleBetweenLines } from '../lib/cephalometric-utils'
+import { defaultTemplates } from '../data/default-templates'
+import { populateDefaultDescriptions } from '../data/default-descriptions'
+
+// Generate unique IDs (crypto.randomUUID with fallback)
+const generateId = (): string => {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID()
+  }
+  return Math.random().toString(36).substr(2, 9) + Date.now().toString(36)
+}
+
+// Create default angle measurements from standard cephalometric analysis
+const createDefaultAngles = (): Angle[] => {
+  return [
+    {
+      id: 'sna-angle',
+      name: 'SNA',
+      description: 'Sella-Nasion-A point angle',
+      type: 'three_point',
+      pointIds: ['S', 'N', 'A'],
+      visible: true,
+      isCustom: false,
+      standardValue: 82,
+      standardDeviation: 2
+    },
+    {
+      id: 'snb-angle',
+      name: 'SNB',
+      description: 'Sella-Nasion-B point angle',
+      type: 'three_point',
+      pointIds: ['S', 'N', 'B'],
+      visible: true,
+      isCustom: false,
+      standardValue: 80,
+      standardDeviation: 2
+    },
+    {
+      id: 'anb-angle',
+      name: 'ANB',
+      description: 'A point-Nasion-B point angle',
+      type: 'three_point',
+      pointIds: ['A', 'N', 'B'],
+      visible: true,
+      isCustom: false,
+      standardValue: 2,
+      standardDeviation: 2
+    },
+    {
+      id: 'snpg-angle',
+      name: 'SNPg',
+      description: 'Sella-Nasion-Pogonion angle',
+      type: 'three_point',
+      pointIds: ['S', 'N', 'Pog'],
+      visible: true,
+      isCustom: false,
+      standardValue: 81,
+      standardDeviation: 2
+    },
+    {
+      id: 'ns-ba-angle',
+      name: 'NSBa',
+      description: 'Nasion-Sella-Basion angle',
+      type: 'three_point',
+      pointIds: ['N', 'S', 'Ba'],
+      visible: true,
+      isCustom: false,
+      standardValue: 130,
+      standardDeviation: 5
+    },
+    {
+      id: 'gn-go-ar-angle',
+      name: 'Gn-Go-Ar',
+      description: 'Gnathion-Gonion-Articulare angle',
+      type: 'three_point',
+      pointIds: ['Gn', 'Go', 'Ar'],
+      visible: true,
+      isCustom: false,
+      standardValue: 130,
+      standardDeviation: 7
+    },
+    {
+      id: 'ml-nsl-angle',
+      name: 'ML-NSL',
+      description: 'Mandibular line to Nasion-Sella line angle',
+      type: 'line_line',
+      lineIds: ['T2-Me Line', 'S-N Line'],
+      visible: true,
+      isCustom: false,
+      standardValue: 32,
+      standardDeviation: 5
+    },
+    {
+      id: 'nl-nsl-angle',
+      name: 'NL-NSL',
+      description: 'Nasal line to Nasion-Sella line angle',
+      type: 'line_line',
+      lineIds: ['Spa-Spp Line', 'S-N Line'],
+      visible: true,
+      isCustom: false,
+      standardValue: 8,
+      standardDeviation: 3
+    },
+    {
+      id: 'ml-nl-angle',
+      name: 'ML-NL',
+      description: 'Mandibular line to Nasal line angle',
+      type: 'line_line',
+      lineIds: ['T2-Me Line', 'Spa-Spp Line'],
+      visible: true,
+      isCustom: false,
+      standardValue: 24,
+      standardDeviation: 4
+    },
+    {
+      id: 'interinzisalwinkel-angle',
+      name: 'Interinzisalwinkel',
+      description: 'Interincisal angle',
+      type: 'line_line',
+      lineIds: ['OK Incisor Long Axis', 'UK Incisor Long Axis'],
+      visible: true,
+      isCustom: false,
+      standardValue: 131,
+      standardDeviation: 6
+    },
+    {
+      id: '1er-na-angle',
+      name: '1er-NA',
+      description: 'Upper incisor to NA line angle',
+      type: 'line_line',
+      lineIds: ['OK Incisor Long Axis', 'N-A Line'],
+      visible: true,
+      isCustom: false,
+      standardValue: 22,
+      standardDeviation: 4
+    },
+    {
+      id: '1er-nb-angle',
+      name: '1er-NB',
+      description: 'Lower incisor to NB line angle',
+      type: 'line_line',
+      lineIds: ['UK Incisor Long Axis', 'N-B Line'],
+      visible: true,
+      isCustom: false,
+      standardValue: 25,
+      standardDeviation: 4
+    }
+  ]
+}
+
+// Helper function to save templates to localStorage
+const saveTemplatesToStorage = (templates: Template[]) => {
+  if (typeof window !== 'undefined') {
+    try {
+      console.log('🟠 saveTemplatesToStorage called with', templates.length, 'templates')
+      // Only save user-created templates (not default templates)
+      const defaultIds = new Set(defaultTemplates.map(t => t.id))
+      const userTemplates = templates.filter(t => !defaultIds.has(t.id))
+      console.log('🟠 Filtering to', userTemplates.length, 'user templates')
+      console.log('🟠 User template names:', userTemplates.map(t => t.name))
+      localStorage.setItem('cephalometric-templates', JSON.stringify(userTemplates))
+      console.log('🟠 Templates saved to localStorage successfully')
+    } catch (error) {
+      console.error('🔴 Error saving templates to localStorage:', error)
+    }
+  } else {
+    console.log('🟠 Window not available, skipping localStorage save')
+  }
+}
+
+// Create default distance measurements from standard cephalometric analysis
+const createDefaultDistances = (): Distance[] => {
+  return [
+    {
+      id: 'wits-distance',
+      name: 'Wits',
+      description: 'Wits appraisal - anteroposterior jaw relationship',
+      type: 'specific',
+      visible: true,
+      isCustom: false,
+      standardValue: 0,
+      standardDeviation: 2
+    },
+    {
+      id: '1er-na-distance',
+      name: '1er-NA (mm)',
+      description: 'Upper incisor to NA line distance',
+      type: 'specific',
+      visible: true,
+      isCustom: false,
+      standardValue: 4,
+      standardDeviation: 2
+    },
+    {
+      id: '1er-nb-distance',
+      name: '1er-NB (mm)',
+      description: 'Lower incisor to NB line distance',
+      type: 'specific',
+      visible: true,
+      isCustom: false,
+      standardValue: 4,
+      standardDeviation: 2
+    },
+    {
+      id: 'kinngruebchen-nb-distance',
+      name: 'Kinngrübchen-NB (mm)',
+      description: 'Pogonion to NB line distance',
+      type: 'specific',
+      visible: true,
+      isCustom: false,
+      standardValue: 4,
+      standardDeviation: 2
+    }
+  ]
+}
+
+interface CephalometricState {
+  // Settings state
+  settings: {
+    defaultUploadPath: string | null
+    normalExportTemplate: string
+    comparisonExportTemplate: string
+  }
+  
+  // Patient state
+  patientName: string | null
+  
+  // Image state
+  currentImage: CephalometricImage | null
+  currentImagePath: string | null  // Path to the current image file for export purposes
+  images: CephalometricImage[]
+  
+  // Point state
+  points: Point[]
+  selectedPointId: string | null
+  pointsVisible: boolean
+  linesVisible: boolean
+  softTissueVisible: boolean
+
+  // Line state
+  lines: Line[]
+  selectedLineId: string | null
+  
+  // Angle state
+  angles: Angle[]
+  selectedAngleId: string | null
+  
+  // Distance state
+  distances: Distance[]
+  selectedDistanceId: string | null
+  
+  // Reference scale
+  referenceScale: ReferenceScale | null
+  
+  // Measurement visibility
+  measurementVisibility: Record<string, boolean>
+  
+  // Measurement descriptions
+  measurementDescriptions: Record<string, MeasurementDescription>
+  
+  // Analysis standards
+  standards: Record<string, AnalysisStandard>
+  
+  // Templates
+  templates: Template[]
+  defaultTemplateId: string | null
+  lastUsedTemplateId: string | null
+  isConfigurationModified: boolean
+  
+  // UI state
+  activeTab: 'points' | 'lines' | 'angles'
+  isPlacingPoint: boolean
+  isPlacingSequence: boolean
+  currentPlacementIndex: number
+  viewport: ViewportTransform
+  clinicalNotes: string
+  isLoadingCephFile: boolean
+  
+  // Undo functionality
+  lastPlacedPointId: string | null
+  undoHistory: Array<{ type: 'point', id: string, data: Point }>
+
+  // Auto-save state
+  autoSaveStatus: 'idle' | 'saving' | 'saved' | 'error'
+  lastAutoSaveTime: Date | null
+
+  // Harmony Box state
+  showHarmonyBox: boolean
+  harmonyBoxOrangeLineOffset: number
+  
+  // Anatomical overlay state
+  anatomicalOverlayVisible: boolean
+  individualOverlayVisibility: {
+    nasalFloor: boolean
+    cranialBase: boolean
+    mandible: boolean
+    upperIncisor: boolean
+    lowerIncisor: boolean
+  }
+  
+  // Actions
+  // Settings actions
+  setDefaultUploadPath: (path: string | null) => void
+  getDefaultUploadPath: () => string | null
+  setNormalExportTemplate: (template: string) => void
+  getNormalExportTemplate: () => string
+  setComparisonExportTemplate: (template: string) => void
+  getComparisonExportTemplate: () => string
+  
+  // Patient actions
+  setPatientName: (name: string | null) => void
+  
+  // Image actions
+  setCurrentImage: (image: CephalometricImage | null, imagePath?: string) => void
+  addImage: (image: CephalometricImage) => void
+  updateImageSettings: (id: string, settings: Partial<CephalometricImage>) => void
+  
+  // Point actions
+  addPoint: (point: Omit<Point, 'id'>) => void
+  updatePoint: (id: string, updates: Partial<Point>) => void
+  removePoint: (id: string) => void
+  clearAllPoints: () => void
+  setSelectedPoint: (id: string | null) => void
+  togglePointsVisibility: () => void
+  toggleLinesVisibility: () => void
+  toggleSoftTissueVisibility: () => void
+  setIsPlacingPoint: (placing: boolean) => void
+  undoLastPoint: () => void
+  
+  // Line actions
+  addLine: (line: Omit<Line, 'id'>) => void
+  updateLine: (id: string, updates: Partial<Line>) => void
+  removeLine: (id: string) => void
+  setSelectedLine: (id: string | null) => void
+  
+  // Angle actions
+  addAngle: (angle: Omit<Angle, 'id'>) => void
+  updateAngle: (id: string, updates: Partial<Angle>) => void
+  removeAngle: (id: string) => void
+  setSelectedAngle: (id: string | null) => void
+  calculateAngle: (id: string) => void
+  
+  // Distance actions
+  addDistance: (distance: Omit<Distance, 'id'>) => void
+  updateDistance: (id: string, updates: Partial<Distance>) => void
+  removeDistance: (id: string) => void
+  setSelectedDistance: (id: string | null) => void
+  calculateDistanceMeasurement: (id: string) => void
+  
+  // Reference scale actions
+  setReferenceScale: (scale: ReferenceScale) => void
+  clearReferenceScale: () => void
+  
+  // Measurement visibility actions
+  setMeasurementVisibility: (measurementName: string, visible: boolean) => void
+  resetMeasurementVisibility: () => void
+  
+  // Measurement description actions
+  setMeasurementDescription: (measurementName: string, descriptions: MeasurementDescription) => void
+  getMeasurementDescription: (measurementName: string, standardDeviationDifference: number) => string
+  initializeDefaultDescriptions: () => void
+  
+  // Standards actions
+  setStandards: (standards: Record<string, AnalysisStandard>) => void
+  resetToTemplateStandards: () => void
+  
+  // Template actions
+  saveTemplate: (template: Omit<Template, 'id' | 'createdAt'>) => void
+  loadTemplate: (templateId: string) => void
+  removeTemplate: (id: string) => void
+  setDefaultTemplate: (templateId: string | null) => void
+  updateTemplate: (templateId: string, updates: Partial<Template>) => void
+  loadCephFile: (cephData: unknown) => Promise<void>
+  exportTemplate: (templateId: string) => void
+  importTemplate: (templateData: unknown) => void
+  startFromScratch: () => void
+  
+  // UI actions
+  setActiveTab: (tab: 'points' | 'lines' | 'angles') => void
+  setViewport: (transform: ViewportTransform) => void
+  startPlacementSequence: () => void
+  stopPlacementSequence: () => void
+  nextPointInSequence: () => void
+  setClinicalNotes: (notes: string) => void
+  
+  // Harmony Box actions
+  setShowHarmonyBox: (show: boolean) => void
+  setHarmonyBoxOrangeLineOffset: (offset: number) => void
+  
+  // Anatomical overlay actions
+  toggleAnatomicalOverlay: () => void
+  setIndividualOverlayVisibility: (overlay: keyof CephalometricState['individualOverlayVisibility'], visible: boolean) => void
+
+  // Auto-save actions
+  setAutoSaveStatus: (status: 'idle' | 'saving' | 'saved' | 'error') => void
+  setLastAutoSaveTime: (time: Date | null) => void
+
+  // Utility functions
+  getPointById: (id: string) => Point | undefined
+  getLineById: (id: string) => Line | undefined
+  getCurrentMatchingTemplateId: () => string | null
+  getAngleById: (id: string) => Angle | undefined
+  getDistanceById: (id: string) => Distance | undefined
+  getPointsForCurrentImage: () => Point[]
+  calculatePixelDistance: (pointId1: string, pointId2: string) => number | null
+  calculateRealWorldDistance: (pointId1: string, pointId2: string) => number | null
+  
+  // Intersection point creation
+  createLineIntersectionPoint: (line1Id: string, line2Id: string, name: string, imageId: string) => void
+  createPerpendicularIntersectionPoint: (pointId: string, lineId: string, name: string, imageId: string) => void
+  
+  // Auto-calculation
+  recalculateIntersectionPoints: () => void
+}
+
+// Performance optimization for production builds
+const isDev = process.env.NODE_ENV === 'development'
+const isElectron = typeof window !== 'undefined' && (window as any).electronAPI?.isElectron
+const isIntelMac = typeof window !== 'undefined' && (window as any).electronAPI?.isIntelMac
+const isAppleSilicon = typeof window !== 'undefined' && (window as any).electronAPI?.isAppleSilicon
+const isWindows = typeof window !== 'undefined' && (window as any).electronAPI?.isWindows
+
+export const useCephalometricStore = create<CephalometricState>()(
+  devtools(
+    (set, get) => ({
+      // Platform-specific optimizations
+      ...(isIntelMac && {
+        _intelMacOptimizations: {
+          batchUpdates: true,
+          deferredRecalculations: true,
+          memoryOptimization: true,
+          platform: 'intel-mac'
+        }
+      }),
+      ...(isAppleSilicon && {
+        _appleSiliconOptimizations: {
+          batchUpdates: true,
+          deferredRecalculations: false, // Apple Silicon handles this differently
+          memoryOptimization: true,
+          nativePerformance: true,
+          platform: 'apple-silicon'
+        }
+      }),
+      ...(isWindows && {
+        _windowsOptimizations: {
+          batchUpdates: true,
+          deferredRecalculations: true,
+          memoryOptimization: true,
+          d3dAcceleration: true,
+          platform: 'windows'
+        }
+      }),
+      // Initial state
+      settings: {
+        defaultUploadPath: typeof window !== 'undefined' ? localStorage.getItem('defaultUploadPath') : null,
+        normalExportTemplate: typeof window !== 'undefined' ? (localStorage.getItem('normalExportTemplate') || 'cephalometric-analysis') : 'cephalometric-analysis',
+        comparisonExportTemplate: typeof window !== 'undefined' ? (localStorage.getItem('comparisonExportTemplate') || 'cephalometric-comparison') : 'cephalometric-comparison'
+      },
+      patientName: null,
+      currentImage: null,
+      currentImagePath: null,
+      images: [],
+      points: [],
+      selectedPointId: null,
+      pointsVisible: true,
+      linesVisible: true,
+      softTissueVisible: true,
+      lines: [],
+      selectedLineId: null,
+      angles: createDefaultAngles(),
+      selectedAngleId: null,
+      distances: createDefaultDistances(),
+      selectedDistanceId: null,
+      referenceScale: null,
+      measurementVisibility: {
+        'Wits': true  // Default enabled for permanent preset
+      },
+      measurementDescriptions: (() => {
+        // Load measurement descriptions from localStorage
+        if (typeof window !== 'undefined') {
+          try {
+            const storedDescriptions = localStorage.getItem('measurement-descriptions')
+            if (storedDescriptions) {
+              return JSON.parse(storedDescriptions)
+            }
+          } catch (error) {
+            console.warn('Failed to load measurement descriptions from localStorage:', error)
+          }
+        }
+        return {}
+      })(),
+      standards: (() => {
+        // Get initial standards from the last used template (check both default and user-saved templates)
+        const lastUsedId = typeof window !== 'undefined' ? localStorage.getItem('lastUsedTemplateId') || 'standard-cephalometric' : 'standard-cephalometric'
+        // First check default templates
+        let lastUsedTemplate = defaultTemplates.find(t => t.id === lastUsedId)
+        // If not found in defaults, check user-saved templates from localStorage
+        if (!lastUsedTemplate && typeof window !== 'undefined') {
+          try {
+            const storedTemplates = localStorage.getItem('cephalometric-templates')
+            if (storedTemplates) {
+              const parsedTemplates = JSON.parse(storedTemplates)
+              lastUsedTemplate = parsedTemplates.find((t: any) => t.id === lastUsedId)
+            }
+          } catch (error) {
+            console.error('Error loading standards from user template:', error)
+          }
+        }
+        return lastUsedTemplate?.analysisStandards || {}
+      })(),
+      templates: (() => {
+        // Load templates from localStorage, fallback to default templates
+        if (typeof window !== 'undefined') {
+          try {
+            const storedTemplates = localStorage.getItem('cephalometric-templates')
+            if (storedTemplates) {
+              const parsedTemplates = JSON.parse(storedTemplates).map((t: any) => ({
+                ...t,
+                createdAt: new Date(t.createdAt)
+              }))
+              // Ensure default templates are always present
+              const defaultIds = new Set(defaultTemplates.map(t => t.id))
+              const userTemplates = parsedTemplates.filter((t: any) => !defaultIds.has(t.id))
+              return [...defaultTemplates, ...userTemplates]
+            }
+          } catch (error) {
+            console.error('Error loading templates from localStorage:', error)
+          }
+        }
+        return defaultTemplates
+      })(),
+      defaultTemplateId: typeof window !== 'undefined' ? localStorage.getItem('lastUsedTemplateId') || 'standard-cephalometric' : 'standard-cephalometric',
+      lastUsedTemplateId: typeof window !== 'undefined' ? localStorage.getItem('lastUsedTemplateId') || 'standard-cephalometric' : 'standard-cephalometric',
+      isConfigurationModified: false,
+      activeTab: 'points',
+      isPlacingPoint: false,
+      isPlacingSequence: false,
+      currentPlacementIndex: 0,
+      viewport: { scale: 1, translateX: 0, translateY: 0 },
+      clinicalNotes: '',
+      isLoadingCephFile: false,
+      
+      // Undo functionality
+      lastPlacedPointId: null,
+      undoHistory: [],
+
+      // Auto-save state
+      autoSaveStatus: 'idle',
+      lastAutoSaveTime: null,
+
+      // Harmony Box state
+      showHarmonyBox: false,
+      harmonyBoxOrangeLineOffset: 0, // Offset in percentage from default position
+      
+      // Anatomical overlay state
+      anatomicalOverlayVisible: false,
+      individualOverlayVisibility: {
+        nasalFloor: true,
+        cranialBase: true,
+        mandible: true,
+        upperIncisor: true,
+        lowerIncisor: true,
+      },
+      
+      // Settings actions
+      setDefaultUploadPath: (path) => {
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            defaultUploadPath: path
+          }
+        }))
+        
+        // Save to localStorage for persistence
+        if (typeof window !== 'undefined') {
+          if (path) {
+            localStorage.setItem('defaultUploadPath', path)
+          } else {
+            localStorage.removeItem('defaultUploadPath')
+          }
+        }
+      },
+      
+      getDefaultUploadPath: () => {
+        const state = get()
+        return state.settings.defaultUploadPath
+      },
+      
+      setNormalExportTemplate: (template) => {
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            normalExportTemplate: template
+          }
+        }))
+        
+        // Save to localStorage for persistence
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('normalExportTemplate', template)
+        }
+      },
+      
+      getNormalExportTemplate: () => {
+        const state = get()
+        return state.settings.normalExportTemplate
+      },
+      
+      setComparisonExportTemplate: (template) => {
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            comparisonExportTemplate: template
+          }
+        }))
+        
+        // Save to localStorage for persistence
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('comparisonExportTemplate', template)
+        }
+      },
+      
+      getComparisonExportTemplate: () => {
+        const state = get()
+        return state.settings.comparisonExportTemplate
+      },
+      
+      // Patient actions
+      setPatientName: (name) => {
+        set({ patientName: name })
+      },
+      
+      // Image actions
+      setCurrentImage: (image, imagePath) => {
+        set({ 
+          currentImage: image,
+          currentImagePath: imagePath || null 
+        })
+        
+        // Auto-load standard template when image is set (but not when loading ceph file)
+        if (image && !get().isLoadingCephFile) {
+          try {
+            const state = get()
+            if (state.defaultTemplateId) {
+              const defaultTemplate = state.templates.find(t => t.id === state.defaultTemplateId)
+              if (defaultTemplate) {
+                console.log('Auto-loading default template:', defaultTemplate.name)
+                state.loadTemplate(defaultTemplate.id)
+              }
+            }
+          } catch (error) {
+            console.error('Error auto-loading default template:', error)
+          }
+        }
+      },
+      
+      addImage: (image) => set((state) => ({ 
+        images: [...state.images, image] 
+      })),
+      
+      updateImageSettings: (id, settings) => set((state) => ({
+        images: state.images.map(img => 
+          img.id === id ? { ...img, ...settings } : img
+        ),
+        currentImage: state.currentImage?.id === id 
+          ? { ...state.currentImage, ...settings }
+          : state.currentImage
+      })),
+      
+      // Helper to mark configuration as modified
+      markConfigurationModified: () => set({ isConfigurationModified: true }),
+
+      // Point actions
+      addPoint: (point) => {
+        set((state) => ({
+          points: [...state.points, { ...point, id: generateId() }],
+          isConfigurationModified: true
+        }))
+      },
+      
+      updatePoint: (id, updates) => {
+        const currentState = get()
+        const originalPoint = currentState.points.find(p => p.id === id)
+        
+        // Track if this is a new point placement (moving from unplaced to placed)
+        const isNewPlacement = originalPoint && 
+          originalPoint.x < 0 && originalPoint.y < 0 && 
+          updates.x !== undefined && updates.y !== undefined && 
+          updates.x >= 0 && updates.y >= 0
+        
+        // If it's a new placement, save to undo history
+        if (isNewPlacement && originalPoint) {
+          set((state) => {
+            const updatedPoints = state.points.map(point =>
+              point.id === id ? { ...point, ...updates } : point
+            )
+            // Sync pointsVisible when individual point visibility changes
+            const pointsVisible = 'visible' in updates
+              ? updatedPoints.some(p => p.visible && p.type !== 'soft_tissue')
+              : state.pointsVisible
+            return {
+              points: updatedPoints,
+              pointsVisible,
+              lastPlacedPointId: id,
+              undoHistory: [...state.undoHistory, {
+                type: 'point' as const,
+                id,
+                data: { ...originalPoint, ...updates } as Point
+              }].slice(-10) // Keep only last 10 actions
+            }
+          })
+        } else {
+          set((stateUpdate) => {
+            const updatedPoints = stateUpdate.points.map(point =>
+              point.id === id ? { ...point, ...updates } : point
+            )
+            // Sync pointsVisible when individual point visibility changes
+            const pointsVisible = 'visible' in updates
+              ? updatedPoints.some(p => p.visible && p.type !== 'soft_tissue')
+              : stateUpdate.pointsVisible
+            return {
+              points: updatedPoints,
+              pointsVisible,
+            }
+          })
+        }
+        // Recalculate intersections when any point is updated
+        get().recalculateIntersectionPoints()
+        
+        // Auto-set/update reference scale when IP1 or IP2 are moved
+        const state = get()
+        const updatedPoint = state.getPointById(id)
+        if (updatedPoint && (updatedPoint.name === 'IP1' || updatedPoint.name === 'IP2') && 
+            updates.x !== undefined && updates.y !== undefined && updates.x >= 0 && updates.y >= 0) {
+          
+          // Check if both IP1 and IP2 are placed
+          const ip1 = state.points.find(p => p.name === 'IP1' && p.imageId === state.currentImage?.id)
+          const ip2 = state.points.find(p => p.name === 'IP2' && p.imageId === state.currentImage?.id)
+          
+          if (ip1 && ip2 && ip1.x >= 0 && ip1.y >= 0 && ip2.x >= 0 && ip2.y >= 0) {
+            const existingScale = state.referenceScale
+            const defaultRealDistance = existingScale?.realWorldDistance || 25 // Use existing distance or default 25mm
+            
+            console.log(`🔄 Auto-updating reference scale: IP1/IP2 moved (distance: ${defaultRealDistance}mm)`)
+            
+            const pixelDistance = state.calculatePixelDistance(ip1.id, ip2.id)
+            
+            if (pixelDistance) {
+              const scaleFactor = pixelDistance / defaultRealDistance
+              
+              const scale = {
+                pointIds: [ip1.id, ip2.id] as [string, string],
+                realWorldDistance: defaultRealDistance,
+                pixelDistance,
+                scaleFactor
+              }
+              
+              state.setReferenceScale(scale)
+              console.log(`✅ Updated reference scale: ${defaultRealDistance}mm = ${pixelDistance.toFixed(1)}px (scale: ${scaleFactor.toFixed(3)})`)
+            }
+          }
+        }
+      },
+      
+      removePoint: (id) => set((state) => {
+        // Prevent removal of IP1 and IP2 - they are permanent reference points
+        const pointToRemove = state.points.find(p => p.id === id)
+        if (pointToRemove && (pointToRemove.name === 'IP1' || pointToRemove.name === 'IP2')) {
+          console.warn(`⚠️ Cannot remove ${pointToRemove.name}: This is a permanent reference point`)
+          return state // Return unchanged state
+        }
+        
+        return {
+          ...state,
+          points: state.points.filter(point => point.id !== id),
+          selectedPointId: state.selectedPointId === id ? null : state.selectedPointId,
+          isConfigurationModified: true
+        }
+      }),
+      
+      clearAllPoints: () => set((state) => ({
+        points: state.currentImage 
+          ? state.points.map(point => 
+              point.imageId === state.currentImage?.id 
+                ? { ...point, x: -1, y: -1 }
+                : point
+            )
+          : state.points,
+        selectedPointId: null,
+        isPlacingPoint: false,
+        isPlacingSequence: false,
+        currentPlacementIndex: 0
+      })),
+      
+      setSelectedPoint: (id) => set({ selectedPointId: id }),
+      
+      togglePointsVisibility: () => set((state) => {
+        const newVisible = !state.pointsVisible
+        return {
+          pointsVisible: newVisible,
+          points: state.points.map(p =>
+            p.type === 'soft_tissue' ? p : { ...p, visible: newVisible }
+          ),
+        }
+      }),
+
+      toggleLinesVisibility: () => set((state) => {
+        const newVisible = !state.linesVisible
+        return {
+          linesVisible: newVisible,
+          lines: state.lines.map(l => ({ ...l, visible: newVisible })),
+        }
+      }),
+
+      toggleSoftTissueVisibility: () => set((state) => ({
+        softTissueVisible: !state.softTissueVisible
+      })),
+      
+      setIsPlacingPoint: (placing) => set({ isPlacingPoint: placing }),
+      
+      undoLastPoint: () => {
+        const currentState = get()
+        if (currentState.undoHistory.length > 0) {
+          // Find the last placement in history (most recent)
+          const lastAction = currentState.undoHistory[currentState.undoHistory.length - 1]
+          if (lastAction.type === 'point') {
+            // Reset the point to unplaced position (-1, -1)
+            set((state) => {
+              // Update the last placed point ID to the previous one in history (if any)
+              const newHistory = state.undoHistory.slice(0, -1)
+              const newLastPlacedPointId = newHistory.length > 0 
+                ? newHistory[newHistory.length - 1].id 
+                : null
+
+              return {
+                points: state.points.map(point => 
+                  point.id === lastAction.id 
+                    ? { ...point, x: -1, y: -1 }
+                    : point
+                ),
+                lastPlacedPointId: newLastPlacedPointId,
+                undoHistory: newHistory,
+                selectedPointId: lastAction.id // Auto-select the undone point for immediate re-placement
+              }
+            })
+            
+            // Recalculate intersections after undo
+            get().recalculateIntersectionPoints()
+          }
+        }
+      },
+      
+      // Line actions
+      addLine: (line) => set((state) => ({
+        lines: [...state.lines, { ...line, id: generateId() }],
+        isConfigurationModified: true
+      })),
+      
+      updateLine: (id, updates) => set((state) => {
+        const updatedLines = state.lines.map(line =>
+          line.id === id ? { ...line, ...updates } : line
+        )
+
+        // Sync linesVisible when individual line visibility changes
+        const linesVisible = 'visible' in updates
+          ? updatedLines.some(l => l.visible)
+          : state.linesVisible
+
+        // Also update the template if this is the default template
+        if (state.defaultTemplateId) {
+          const currentTemplate = state.templates.find(t => t.id === state.defaultTemplateId)
+          if (currentTemplate) {
+            const updatedLine = updatedLines.find(l => l.id === id)
+            if (updatedLine) {
+              // Update the template's line visibility
+              const updatedTemplateLines = currentTemplate.lines.map(templateLine =>
+                templateLine.name === updatedLine.name ? { ...templateLine, visible: updatedLine.visible } : templateLine
+              )
+
+              // Update the template in the templates array
+              const updatedTemplates = state.templates.map(template =>
+                template.id === state.defaultTemplateId
+                  ? { ...template, lines: updatedTemplateLines }
+                  : template
+              )
+
+              // Save to localStorage
+              saveTemplatesToStorage(updatedTemplates)
+
+              return {
+                lines: updatedLines,
+                templates: updatedTemplates,
+                linesVisible
+              }
+            }
+          }
+        }
+
+        return {
+          lines: updatedLines,
+          isConfigurationModified: true,
+          linesVisible
+        }
+      }),
+      
+      removeLine: (id) => set((state) => ({
+        lines: state.lines.filter(line => line.id !== id),
+        isConfigurationModified: true,
+        selectedLineId: state.selectedLineId === id ? null : state.selectedLineId
+      })),
+      
+      setSelectedLine: (id) => set({ selectedLineId: id }),
+      
+      // Angle actions
+      addAngle: (angle) => {
+        // Validate angle data
+        if (!angle || !angle.name) {
+          throw new Error('Invalid angle data')
+        }
+        
+        // Create new angle object
+        const newAngle = {
+          id: generateId(),
+          name: String(angle.name),
+          description: String(angle.description || ''),
+          type: angle.type || 'line_line' as const,
+          lineIds: angle.lineIds ? [...angle.lineIds] as [string, string] : ['', ''] as [string, string],
+          pointIds: angle.pointIds ? [...angle.pointIds] as [string, string, string] : undefined,
+          visible: Boolean(angle.visible !== false),
+          isCustom: Boolean(angle.isCustom),
+          value: angle.value || 0,
+          standardValue: angle.standardValue,
+          standardDeviation: angle.standardDeviation
+        }
+        
+        // Update state with new angle
+        set((state) => ({
+          angles: [...state.angles, newAngle]
+        }))
+      },
+      
+      updateAngle: (id, updates) => set((state) => ({
+        angles: state.angles.map(angle => 
+          angle.id === id ? { ...angle, ...updates } : angle
+        )
+      })),
+      
+      removeAngle: (id) => set((state) => ({
+        angles: state.angles.filter(angle => angle.id !== id),
+        selectedAngleId: state.selectedAngleId === id ? null : state.selectedAngleId
+      })),
+      
+      setSelectedAngle: (id) => set({ selectedAngleId: id }),
+      
+      calculateAngle: (id) => {
+        try {
+          const state = get()
+          const angle = state.angles.find(a => a.id === id)
+          if (!angle) {
+            console.error('Angle not found:', id)
+            return
+          }
+
+          let calculatedValue = 0
+
+        if (angle.type === 'three_point' && angle.pointIds) {
+          const [p1Id, p2Id, p3Id] = angle.pointIds
+          const p1 = state.getPointById(p1Id)
+          const p2 = state.getPointById(p2Id)
+          const p3 = state.getPointById(p3Id)
+
+          if (p1 && p2 && p3 && p1.x >= 0 && p2.x >= 0 && p3.x >= 0) {
+            calculatedValue = calculateAngleBetweenPoints(p1, p2, p3)
+          }
+        } else if (angle.type === 'line_line' && angle.lineIds) {
+          const [line1Id, line2Id] = angle.lineIds
+          const line1 = state.getLineById(line1Id)
+          const line2 = state.getLineById(line2Id)
+
+          if (line1 && line2) {
+            const allPoints = [
+              state.getPointById(line1.pointIds[0]),
+              state.getPointById(line1.pointIds[1]),
+              state.getPointById(line2.pointIds[0]),
+              state.getPointById(line2.pointIds[1])
+            ]
+
+            if (allPoints.every(p => p && p.x >= 0)) {
+              calculatedValue = calculateAngleBetweenLines(line1, line2, state.points)
+              // Use acute angle (0-90°) for clinical line-line measurements
+              if (calculatedValue > 90) {
+                calculatedValue = 180 - calculatedValue
+              }
+            } else {
+              console.log('Angle calculation skipped: not all points are placed yet')
+            }
+          }
+        }
+        
+          set((state) => ({
+            angles: state.angles.map(angle => 
+              angle.id === id ? { ...angle, value: calculatedValue } : angle
+            )
+          }))
+        } catch (error) {
+          console.error('Error calculating angle:', error)
+        }
+      },
+      
+      // Distance actions
+      addDistance: (distance) => set((state) => ({
+        distances: [...state.distances, { ...distance, id: generateId() }]
+      })),
+      
+      updateDistance: (id, updates) => set((state) => ({
+        distances: state.distances.map(distance => 
+          distance.id === id ? { ...distance, ...updates } : distance
+        )
+      })),
+      
+      removeDistance: (id) => set((state) => ({
+        distances: state.distances.filter(distance => distance.id !== id),
+        selectedDistanceId: state.selectedDistanceId === id ? null : state.selectedDistanceId
+      })),
+      
+      setSelectedDistance: (id) => set({ selectedDistanceId: id }),
+      
+      calculateDistanceMeasurement: (id) => {
+        const state = get()
+        const distance = state.distances.find(d => d.id === id)
+        if (!distance) return
+        
+        let calculatedValue = 0
+        const currentImagePoints = state.getPointsForCurrentImage()
+        
+        if (distance.type === 'specific' && state.referenceScale) {
+          // Handle specific clinical measurements
+          if (distance.name === 'Wits') {
+            const oaPoint = currentImagePoints.find(p => p.name === 'OA' && p.x >= 0 && p.y >= 0)
+            const obPoint = currentImagePoints.find(p => p.name === 'OB' && p.x >= 0 && p.y >= 0)
+            if (oaPoint && obPoint) {
+              const horizontalDistance = oaPoint.x - obPoint.x
+              calculatedValue = Math.round((horizontalDistance / state.referenceScale.scaleFactor) * 100) / 100
+            }
+          } else if (distance.name === '1er-NA (mm)') {
+            const nPoint = currentImagePoints.find(p => p.name === 'N' && p.x >= 0 && p.y >= 0)
+            const aPoint = currentImagePoints.find(p => p.name === 'A' && p.x >= 0 && p.y >= 0)
+            const incPoint = currentImagePoints.find(p => p.name === 'OK IS1' && p.x >= 0 && p.y >= 0)
+            if (nPoint && aPoint && incPoint) {
+              // Calculate perpendicular distance from OK IS1 to N-A line
+              const A = aPoint.y - nPoint.y
+              const B = nPoint.x - aPoint.x
+              const C = aPoint.x * nPoint.y - nPoint.x * aPoint.y
+              const pixelDistance = Math.abs(A * incPoint.x + B * incPoint.y + C) / Math.sqrt(A * A + B * B)
+              calculatedValue = Math.round((pixelDistance / state.referenceScale.scaleFactor) * 100) / 100
+            }
+          } else if (distance.name === '1er-NB (mm)') {
+            const nPoint = currentImagePoints.find(p => p.name === 'N' && p.x >= 0 && p.y >= 0)
+            const bPoint = currentImagePoints.find(p => p.name === 'B' && p.x >= 0 && p.y >= 0)
+            const incPoint = currentImagePoints.find(p => p.name === 'UK IS1' && p.x >= 0 && p.y >= 0)
+            if (nPoint && bPoint && incPoint) {
+              // Calculate perpendicular distance from UK IS1 to N-B line
+              const A = bPoint.y - nPoint.y
+              const B = nPoint.x - bPoint.x
+              const C = bPoint.x * nPoint.y - nPoint.x * bPoint.y
+              const pixelDistance = Math.abs(A * incPoint.x + B * incPoint.y + C) / Math.sqrt(A * A + B * B)
+              calculatedValue = Math.round((pixelDistance / state.referenceScale.scaleFactor) * 100) / 100
+            }
+          } else if (distance.name === 'Kinngrübchen-NB (mm)') {
+            const nPoint = currentImagePoints.find(p => p.name === 'N' && p.x >= 0 && p.y >= 0)
+            const bPoint = currentImagePoints.find(p => p.name === 'B' && p.x >= 0 && p.y >= 0)
+            const pogPoint = currentImagePoints.find(p => p.name === 'Pog' && p.x >= 0 && p.y >= 0)
+            if (nPoint && bPoint && pogPoint) {
+              // Calculate perpendicular distance from Pog to N-B line
+              const A = bPoint.y - nPoint.y
+              const B = nPoint.x - bPoint.x
+              const C = bPoint.x * nPoint.y - nPoint.x * bPoint.y
+              const pixelDistance = Math.abs(A * pogPoint.x + B * pogPoint.y + C) / Math.sqrt(A * A + B * B)
+              calculatedValue = Math.round((pixelDistance / state.referenceScale.scaleFactor) * 100) / 100
+            }
+          }
+        } else if (distance.type === 'point_point' && distance.pointIds) {
+          const [p1Id, p2Id] = distance.pointIds
+          const p1 = state.getPointById(p1Id)
+          const p2 = state.getPointById(p2Id)
+          
+          if (p1 && p2 && p1.x >= 0 && p2.x >= 0) {
+            const pixelDistance = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2))
+            calculatedValue = state.calculateRealWorldDistance(p1Id, p2Id) || pixelDistance * 0.1
+          }
+        } else if (distance.type === 'point_line' && distance.pointId && distance.lineId) {
+          const point = state.getPointById(distance.pointId)
+          const line = state.getLineById(distance.lineId)
+          
+          if (point && line && point.x >= 0 && point.y >= 0) {
+            const lineP1 = state.getPointById(line.pointIds[0])
+            const lineP2 = state.getPointById(line.pointIds[1])
+            
+            if (lineP1 && lineP2 && lineP1.x >= 0 && lineP2.x >= 0) {
+              // Calculate perpendicular distance from point to line
+              const lineLength = Math.sqrt(Math.pow(lineP2.x - lineP1.x, 2) + Math.pow(lineP2.y - lineP1.y, 2))
+              if (lineLength > 0) {
+                const t = ((point.x - lineP1.x) * (lineP2.x - lineP1.x) + (point.y - lineP1.y) * (lineP2.y - lineP1.y)) / (lineLength * lineLength)
+                const projX = lineP1.x + t * (lineP2.x - lineP1.x)
+                const projY = lineP1.y + t * (lineP2.y - lineP1.y)
+                const pixelDistance = Math.sqrt(Math.pow(point.x - projX, 2) + Math.pow(point.y - projY, 2))
+                calculatedValue = state.calculateRealWorldDistance(point.id, point.id) ? pixelDistance / (state.referenceScale?.scaleFactor || 1) : pixelDistance * 0.1
+              }
+            }
+          }
+        }
+        
+        state.updateDistance(id, { value: calculatedValue })
+      },
+      
+      // Reference scale actions
+      setReferenceScale: (scale) => set({ referenceScale: scale }),
+      clearReferenceScale: () => set({ referenceScale: null }),
+      
+      // Measurement visibility actions
+      setMeasurementVisibility: (measurementName, visible) => set((state) => ({
+        measurementVisibility: {
+          ...state.measurementVisibility,
+          [measurementName]: visible
+        }
+      })),
+      resetMeasurementVisibility: () => set({
+        measurementVisibility: { 'Wits': true }
+      }),
+      
+      // Measurement description actions
+      setMeasurementDescription: (measurementName, descriptions) => {
+        set((state) => ({
+          measurementDescriptions: {
+            ...state.measurementDescriptions,
+            [measurementName]: descriptions
+          }
+        }))
+        
+        // Persist measurement descriptions to localStorage
+        const state = get()
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('measurement-descriptions', JSON.stringify(state.measurementDescriptions))
+        }
+      },
+      
+      getMeasurementDescription: (measurementName, standardDeviationDifference) => {
+        const state = get()
+        const descriptions = state.measurementDescriptions[measurementName]
+        if (!descriptions) return ''
+        
+        // Determine which description to use based on standard deviation difference
+        const absDeviation = Math.abs(standardDeviationDifference)
+        
+        if (absDeviation >= 2) {
+          // 2 SD or more
+          return standardDeviationDifference >= 0 ? (descriptions.positive2SD || '') : (descriptions.negative2SD || '')
+        } else if (absDeviation >= 1) {
+          // 1-2 SD
+          return standardDeviationDifference >= 0 ? (descriptions.positive1SD || '') : (descriptions.negative1SD || '')
+        }
+        
+        return '' // Within 1 SD, no description needed
+      },
+      
+      initializeDefaultDescriptions: () => {
+        const state = get()
+        populateDefaultDescriptions(state.setMeasurementDescription)
+      },
+      
+      // Standards actions
+      setStandards: (standards) => set({ standards }),
+      
+      resetToTemplateStandards: () => {
+        const state = get()
+        const currentTemplate = state.defaultTemplateId ? state.templates.find(t => t.id === state.defaultTemplateId) : null
+        const templateStandards = currentTemplate?.analysisStandards || {}
+        
+        // Reset standards to template standards
+        set({ standards: templateStandards })
+        
+        // Also update all matching angles and distances to template standards
+        const { angles, distances } = state
+        
+        // Update angles
+        angles.forEach(angle => {
+          const templateStandard = templateStandards[angle.name]
+          if (templateStandard) {
+            state.updateAngle(angle.id, {
+              standardValue: templateStandard.value,
+              standardDeviation: templateStandard.deviation
+            })
+          }
+        })
+        
+        // Update distances
+        distances.forEach(distance => {
+          const templateStandard = templateStandards[distance.name]
+          if (templateStandard) {
+            state.updateDistance(distance.id, {
+              standardValue: templateStandard.value,
+              standardDeviation: templateStandard.deviation
+            })
+          }
+        })
+      },
+      
+      // Template actions
+      saveTemplate: (template) => set((state) => {
+        console.log('🟡 Store saveTemplate called with:', template)
+        
+        const newTemplate = {
+          ...template, 
+          id: generateId(),
+          createdAt: new Date()
+        }
+        
+        console.log('🟡 New template created with ID:', newTemplate.id)
+        
+        const updatedTemplates = [...state.templates, newTemplate]
+        
+        console.log('🟡 Templates before save:', state.templates.length)
+        console.log('🟡 Templates after save:', updatedTemplates.length)
+        
+        // Save to localStorage
+        try {
+          saveTemplatesToStorage(updatedTemplates)
+          console.log('🟡 Template saved to localStorage successfully')
+        } catch (error) {
+          console.error('🔴 Error saving to localStorage:', error)
+        }
+        
+        // Set the new template as active and reset modification flag
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('lastUsedTemplateId', newTemplate.id)
+          console.log('🟡 Set lastUsedTemplateId:', newTemplate.id)
+        }
+        
+        return { 
+          templates: updatedTemplates,
+          lastUsedTemplateId: newTemplate.id,
+          defaultTemplateId: newTemplate.id,
+          isConfigurationModified: false // Reset since we just saved the current config
+        }
+      }),
+      
+      loadTemplate: (templateId) => {
+        try {
+          console.log('Step 1: Starting template load for:', templateId)
+          const state = get()
+          const template = state.templates.find(t => t.id === templateId)
+          if (!template) {
+            console.log('Template not found')
+            return
+          }
+          if (!state.currentImage) {
+            console.log('No current image')
+            return
+          }
+          
+          console.log('Step 2: Creating basic points only...')
+          
+          // Ensure IP1 and IP2 are always included as permanent reference points
+          const ensureReferencePoints = (points: any[]) => {
+            const hasIP1 = points.some(p => p.name === 'IP1')
+            const hasIP2 = points.some(p => p.name === 'IP2')
+            
+            const referencePoints = []
+            if (!hasIP1) {
+              referencePoints.push({
+                name: 'IP1',
+                description: 'Initial reference point for measurement standardization (PERMANENT)',
+                type: 'reference',
+                visible: true
+              })
+            }
+            if (!hasIP2) {
+              referencePoints.push({
+                name: 'IP2', 
+                description: 'Secondary reference point for angular and linear measurements (PERMANENT)',
+                type: 'reference',
+                visible: true
+              })
+            }
+            
+            return [...referencePoints, ...points]
+          }
+          
+          const templatePointsWithReference = ensureReferencePoints(template.points)
+          
+          // Create points with intersection data for specific points
+          const templatePoints: Point[] = []
+          for (let i = 0; i < templatePointsWithReference.length; i++) {
+            try {
+              const pointTemplate = templatePointsWithReference[i]
+              const basePoint = {
+                id: `point-${i}`,
+                name: pointTemplate.name,
+                description: pointTemplate.description || '',
+                x: -1,
+                y: -1,
+                type: pointTemplate.type,
+                visible: true,
+                imageId: state.currentImage.id
+              }
+              
+              // Add intersection data for specific points
+              if (pointTemplate.type === 'intersection') {
+                if (pointTemplate.name === 'Go') {
+                  templatePoints.push({
+                    ...basePoint,
+                    intersectionData: {
+                      type: 'line-line' as const,
+                      lineIds: ['T1-Ar Line', 'T2-Me Line'] as [string, string]
+                    }
+                  })
+                } else if (pointTemplate.name === 'OA') {
+                  templatePoints.push({
+                    ...basePoint,
+                    intersectionData: {
+                      type: 'point-line' as const,
+                      pointId: 'A',
+                      lineId: 'Occlusal Plane'
+                    }
+                  })
+                } else if (pointTemplate.name === 'OB') {
+                  templatePoints.push({
+                    ...basePoint,
+                    intersectionData: {
+                      type: 'point-line' as const,
+                      pointId: 'B',
+                      lineId: 'Occlusal Plane'
+                    }
+                  })
+                } else {
+                  templatePoints.push(basePoint)
+                }
+              } else {
+                templatePoints.push(basePoint)
+              }
+            } catch (pointError) {
+              console.error('Error creating point:', i, pointError)
+            }
+          }
+          
+          console.log('Step 3: Created', templatePoints.length, 'points')
+          
+          console.log('Step 4: Creating basic lines...')
+
+          // Create lines with point connections
+          const templateLines: Line[] = []
+
+          // Legacy line mappings for backward compatibility with old templates (v1)
+          const legacyLinePointMappings: Record<string, [string, string]> = {
+            // Primary Reference Lines
+            'S-N Line': ['S', 'N'],
+            'N-A Line': ['N', 'A'],
+            'N-B Line': ['N', 'B'],
+            'N-Pg Line': ['N', 'Pog'],
+            'S-Ba Line': ['S', 'Ba'],
+
+            // Jaw Reference Lines
+            'Spa-Spp Line': ['Spa', 'Spp'],
+            'T1-Ar Line': ['T1', 'Ar'],
+            'T2-Me Line': ['T2', 'Me'],
+            'Go-Gn Line': ['Go', 'Gn'],
+            'Gn-Ar Line': ['Gn', 'Ar'],
+
+            // Dental Reference Lines
+            'OK Incisor Long Axis': ['OK IS1', 'OK Ap1'],
+            'UK Incisor Long Axis': ['UK IS1', 'UK AP1'],
+            'Occlusal Plane': ['LM Cusp', 'UK IS1'],
+
+            // Construction Lines for Intersections
+            'IP1-IP2 Reference': ['IP1', 'IP2'],
+
+            // Soft Tissue Reference Lines
+            'N\'-Pog\' Line': ['N\'', 'Pog\''],
+
+            // Aesthetic Lines
+            'Prn-Pog\' Line': ['Prn', 'Pog\''],
+
+            // Additional line variations from other templates
+            'OK IS1-OK Ap1': ['OK IS1', 'OK Ap1'],
+            'UK IS1-UK AP1': ['UK IS1', 'UK AP1']
+          }
+
+          for (let i = 0; i < template.lines.length; i++) {
+            try {
+              const lineTemplate = template.lines[i]
+              let pointIds: [string, string] = ['', '']
+              let resolvedPointNames: [string, string] | null = null
+
+              // NEW (v2): Check if template has stored pointNames (preferred method)
+              if ('pointNames' in lineTemplate && lineTemplate.pointNames) {
+                resolvedPointNames = lineTemplate.pointNames
+                console.log(`✅ Line "${lineTemplate.name}": Using stored pointNames [${resolvedPointNames[0]}, ${resolvedPointNames[1]}]`)
+              }
+              // LEGACY (v1): Fall back to hardcoded mappings for old templates
+              else {
+                const legacyMapping = legacyLinePointMappings[lineTemplate.name]
+                if (legacyMapping) {
+                  resolvedPointNames = legacyMapping
+                  console.log(`⚠️ Line "${lineTemplate.name}": Using legacy mapping [${resolvedPointNames[0]}, ${resolvedPointNames[1]}] (template should be re-saved)`)
+                } else {
+                  console.warn(`❌ Line "${lineTemplate.name}": No pointNames in template and no legacy mapping found - line will be broken`)
+                }
+              }
+
+              // Resolve point names to point IDs
+              if (resolvedPointNames) {
+                const [point1Name, point2Name] = resolvedPointNames
+                const point1 = templatePoints.find(p => p.name === point1Name)
+                const point2 = templatePoints.find(p => p.name === point2Name)
+
+                if (point1 && point2) {
+                  pointIds = [point1.id, point2.id]
+                } else {
+                  console.warn(`❌ Line "${lineTemplate.name}": Could not find points "${point1Name}" and/or "${point2Name}" in template points`)
+                }
+              }
+
+              templateLines.push({
+                id: `line-${i}`,
+                name: lineTemplate.name,
+                pointIds,
+                visible: lineTemplate.visible ?? true,
+                color: lineTemplate.color,
+                extendedMode: lineTemplate.extendedMode ?? false
+              })
+            } catch (lineError) {
+              console.error('❌ Error creating line:', i, lineError)
+            }
+          }
+          
+          console.log('Step 5: Created', templateLines.length, 'lines')
+          
+          // Persist template choice to localStorage IMMEDIATELY (not inside setTimeout)
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('lastUsedTemplateId', templateId)
+          }
+
+          // Set template data with default angles and distances for cephalometric analysis
+          set({
+            points: templatePoints,
+            lines: templateLines,
+            angles: createDefaultAngles(), // Always include default angles
+            distances: createDefaultDistances(), // Always include default distances
+            lastUsedTemplateId: templateId,
+            defaultTemplateId: templateId,
+            isConfigurationModified: false
+          })
+
+          console.log('Step 6: Template loaded successfully with points and lines, defaultTemplateId persisted')
+
+          // Fix intersection point references and calculate intersections (synchronous - Zustand set() is sync)
+          try {
+            console.log('Step 7: Fixing intersection point references...')
+            const currentState = get()
+            const updatedPoints = currentState.points.map(point => {
+              if (point.intersectionData) {
+                if (point.intersectionData.type === 'line-line') {
+                  // Find line IDs by name
+                  const line1 = currentState.lines.find(l => l.name === point.intersectionData!.lineIds![0])
+                  const line2 = currentState.lines.find(l => l.name === point.intersectionData!.lineIds![1])
+                  if (line1 && line2) {
+                    return {
+                      ...point,
+                      intersectionData: {
+                        ...point.intersectionData,
+                        lineIds: [line1.id, line2.id] as [string, string]
+                      }
+                    }
+                  }
+                } else if (point.intersectionData.type === 'point-line') {
+                  // Find point and line IDs by name
+                  const sourcePoint = currentState.points.find(p => p.name === point.intersectionData!.pointId!)
+                  const line = currentState.lines.find(l => l.name === point.intersectionData!.lineId!)
+                  if (sourcePoint && line) {
+                    return {
+                      ...point,
+                      intersectionData: {
+                        ...point.intersectionData,
+                        pointId: sourcePoint.id,
+                        lineId: line.id
+                      }
+                    }
+                  }
+                }
+              }
+              return point
+            })
+
+            set({ points: updatedPoints })
+            console.log('Step 8: Fixed intersection point references')
+
+            // Recalculate intersection points
+            get().recalculateIntersectionPoints()
+
+            // Load template standards and measurement descriptions into store
+            if (template.analysisStandards) {
+              console.log('Step 9a: Loading template standards...', template.analysisStandards)
+              set({ standards: template.analysisStandards })
+            }
+            if (template.measurementDescriptions) {
+              console.log('Step 9b: Loading template measurement descriptions...', Object.keys(template.measurementDescriptions))
+              set({ measurementDescriptions: template.measurementDescriptions })
+            }
+
+            console.log('Step 9: Recalculated intersection points - Template fully loaded!')
+          } catch (error) {
+            console.error('Error fixing intersection references:', error)
+          }
+          
+        } catch (error) {
+          console.error('Error in loadTemplate:', error)
+        }
+      },
+      
+      removeTemplate: (id) => set((state) => {
+        // Prevent removal of default templates
+        const updatedTemplates = state.templates.filter(t => t.id !== id || defaultTemplates.some(dt => dt.id === id))
+        
+        // Save to localStorage
+        saveTemplatesToStorage(updatedTemplates)
+        
+        return { templates: updatedTemplates }
+      }),
+      
+      setDefaultTemplate: (templateId) => {
+        // Save last used template to localStorage
+        if (typeof window !== 'undefined' && templateId) {
+          localStorage.setItem('lastUsedTemplateId', templateId)
+        }
+        set({ defaultTemplateId: templateId, lastUsedTemplateId: templateId })
+      },
+      
+      updateTemplate: (templateId, updates) => set((state) => {
+        const updatedTemplates = state.templates.map(template => 
+          template.id === templateId ? { ...template, ...updates } : template
+        )
+        
+        // Save to localStorage
+        saveTemplatesToStorage(updatedTemplates)
+        
+        return { templates: updatedTemplates }
+      }),
+      
+      loadCephFile: async (cephData) => {
+        // Save state snapshot for rollback on failure
+        const prevState = get()
+        const stateSnapshot = {
+          points: prevState.points,
+          lines: prevState.lines,
+          angles: prevState.angles,
+          distances: prevState.distances,
+          referenceScale: prevState.referenceScale,
+          clinicalNotes: prevState.clinicalNotes,
+          patientName: prevState.patientName,
+          measurementVisibility: prevState.measurementVisibility,
+          standards: prevState.standards,
+          measurementDescriptions: prevState.measurementDescriptions,
+          currentImage: prevState.currentImage,
+          images: prevState.images
+        }
+
+        try {
+          set({ isLoadingCephFile: true })
+          const data = cephData as Record<string, unknown>
+          console.log('Loading .ceph file:', (data.metadata as Record<string, unknown>)?.fileName)
+          
+          // Handle embedded image data
+          const metadata = data.metadata as Record<string, unknown>
+          const imageInfo = metadata?.imageInfo as Record<string, unknown>
+          
+          if (imageInfo?.data) {
+            console.log('Loading embedded image data...')
+            const imageUrl = imageInfo.data as string
+            
+            try {
+              console.log('Base64 data size:', imageUrl.length, 'characters')
+              
+              // Create a blob from the base64 data using fetch API (more efficient)
+              const mimeType = imageInfo.mimeType as string || 'image/jpeg'
+              
+              console.log('Converting base64 to blob using fetch...')
+              const response = await fetch(imageUrl)
+              const blob = await response.blob()
+              const file = new File([blob], imageInfo.name as string || 'image.jpg', { type: mimeType })
+              
+              console.log('Creating image object...')
+              const newImage = {
+                id: generateId(),
+                url: imageUrl,
+                file: file,
+                width: imageInfo.width as number,
+                height: imageInfo.height as number,
+                brightness: 100,
+                contrast: 100,
+                zoom: 1,
+                panX: 0,
+                panY: 0,
+                rotation: 0
+              }
+              
+              console.log('Setting current image...')
+              get().addImage(newImage)
+              get().setCurrentImage(newImage)
+            } catch (error) {
+              console.error('Error processing embedded image:', error)
+              throw new Error('Failed to process embedded image data')
+            }
+          }
+          
+          const state = get()
+          if (!state.currentImage && !imageInfo?.data) {
+            throw new Error('No image data found in .ceph file and no current image available')
+          }
+          
+          console.log('Loading analysis data...')
+          
+          // Get the current state after image loading
+          const updatedState = get()
+          if (!updatedState.currentImage) {
+            throw new Error('No current image available after loading')
+          }
+          
+          // Load points
+          const rawPoints = data.points as Point[]
+          console.log('Raw points from .ceph file:', rawPoints?.length || 0, 'points')
+          if (rawPoints?.length > 0) {
+            console.log('First point sample:', rawPoints[0])
+            console.log('Raw point coordinates sample:', rawPoints.slice(0, 3).map(p => `${p.name}: (${p.x}, ${p.y})`).join(', '))
+          }
+          
+          const points: Point[] = rawPoints?.map((point: Point) => ({
+            ...point,
+            imageId: updatedState.currentImage!.id
+          })) || []
+          
+          console.log('Loaded', points.length, 'points with imageId:', updatedState.currentImage.id)
+          if (points.length > 0) {
+            console.log('First loaded point:', points[0])
+            console.log('Point coordinates sample:', points.slice(0, 3).map(p => `${p.name}: (${p.x}, ${p.y})`).join(', '))
+          }
+          
+          // Load lines
+          const rawLines = data.lines as Line[]
+          console.log('Raw lines from .ceph file:', rawLines?.length || 0, 'lines')
+          const lines: Line[] = rawLines?.map((line: Line) => ({
+            ...line,
+            // Ensure line has proper structure and visible property
+            visible: line.visible !== false // Default to visible if not specified
+          })) || []
+          console.log('Loaded lines with visibility:', lines.map(l => `${l.name}: ${l.visible}`).join(', '))
+          
+          // Load angles
+          const rawAngles = data.angles as Angle[]
+          console.log('Raw angles from .ceph file:', rawAngles?.length || 0, 'angles')
+          if (rawAngles?.length > 0) {
+            console.log('First angle sample:', rawAngles[0])
+          }
+          
+          // If no angles in file, use default angles, otherwise merge with defaults
+          let angles: Angle[] = []
+          if (!rawAngles || rawAngles.length === 0) {
+            console.log('No angles in .ceph file, using defaults')
+            angles = createDefaultAngles()
+          } else {
+            // Merge loaded angles with defaults (in case new defaults were added)
+            const defaultAngles = createDefaultAngles()
+            const loadedAngleNames = rawAngles.map(a => a.name)
+            
+            // Keep loaded angles and add any missing defaults
+            angles = [
+              ...rawAngles,
+              ...defaultAngles.filter(a => !loadedAngleNames.includes(a.name))
+            ]
+            console.log('Merged angles:', angles.length, 'total')
+          }
+          
+          // Load distances
+          const rawDistances = data.distances as Distance[]
+          console.log('Raw distances from .ceph file:', rawDistances?.length || 0, 'distances')
+          
+          // If no distances in file, use default distances, otherwise merge with defaults
+          let distances: Distance[] = []
+          if (!rawDistances || rawDistances.length === 0) {
+            console.log('No distances in .ceph file, using defaults')
+            distances = createDefaultDistances()
+          } else {
+            // Merge loaded distances with defaults (in case new defaults were added)
+            const defaultDistances = createDefaultDistances()
+            const loadedDistanceNames = rawDistances.map(d => d.name)
+            
+            // Keep loaded distances and add any missing defaults
+            distances = [
+              ...rawDistances,
+              ...defaultDistances.filter(d => !loadedDistanceNames.includes(d.name))
+            ]
+            console.log('Merged distances:', distances.length, 'total')
+          }
+          
+          // Load reference scale
+          const referenceScale: ReferenceScale | null = (data.referenceScale as ReferenceScale) || null
+          
+          // Load clinical notes
+          const clinicalNotes: string = (data.clinicalNotes as string) || ''
+          
+          // Load patient name
+          const patientName: string | null = (data.patientName as string) || null
+          
+          // Load measurement visibility (if available)
+          const measurementVisibility: Record<string, boolean> = (data.measurementVisibility as Record<string, boolean>) || { 'Wits': true }
+          
+          // Load analysis standards (if available)
+          const analysisStandards: Record<string, AnalysisStandard> = (data.analysisStandards as Record<string, AnalysisStandard>) || {}
+
+          // Load measurement descriptions (if available)
+          const loadedMeasurementDescriptions = (data.measurementDescriptions as Record<string, MeasurementDescription>) || {}
+
+          console.log('Updating store with loaded data...')
+          console.log('About to set:', {
+            pointsCount: points.length,
+            linesCount: lines.length,
+            anglesCount: angles.length,
+            distancesCount: distances.length,
+            hasReferenceScale: !!referenceScale,
+            hasMeasurementDescriptions: Object.keys(loadedMeasurementDescriptions).length > 0
+          })
+
+          // Update the store with all the loaded data (including measurement descriptions)
+          set({
+            points,
+            lines,
+            angles,
+            distances,
+            referenceScale,
+            clinicalNotes,
+            patientName,
+            measurementVisibility,
+            standards: analysisStandards,
+            ...(Object.keys(loadedMeasurementDescriptions).length > 0 ? { measurementDescriptions: loadedMeasurementDescriptions } : {})
+          })
+
+          // Apply analysis standards to current template if available
+          const currentState = get()
+          if (currentState.defaultTemplateId && Object.keys(analysisStandards).length > 0) {
+            console.log('Applying loaded analysis standards to current template...')
+            currentState.updateTemplate(currentState.defaultTemplateId, { analysisStandards })
+          }
+          
+          // Verify the store was updated
+          const finalState = get()
+          console.log('Store updated - final point count:', finalState.points.length)
+          const currentImagePoints = finalState.getPointsForCurrentImage()
+          console.log('Current image points:', currentImagePoints.length)
+          console.log('Store updated - final line count:', finalState.lines.length)
+          console.log('Lines with visibility:', finalState.lines.map(l => `${l.name}: ${l.visible}`).join(', '))
+          
+          // Check if points are considered "placed" or "not placed"
+          const placedPoints = currentImagePoints.filter(p => p.x >= 0 && p.y >= 0)
+          const unplacedPoints = currentImagePoints.filter(p => p.x < 0 || p.y < 0)
+          console.log('Placed points:', placedPoints.length, 'Unplaced points:', unplacedPoints.length)
+          if (unplacedPoints.length > 0) {
+            console.log('Unplaced points:', unplacedPoints.slice(0, 5).map(p => `${p.name}: (${p.x}, ${p.y})`).join(', '))
+          }
+          
+          console.log('Recalculating intersection points...')
+          
+          // Recalculate intersection points after loading
+          get().recalculateIntersectionPoints()
+          
+          console.log('Successfully loaded .ceph file with', points.length, 'points,', lines.length, 'lines,', angles.length, 'angles')
+          
+        } catch (error) {
+          console.error('Error loading .ceph file, rolling back state:', error)
+          // Rollback to previous state
+          set(stateSnapshot)
+          throw error
+        } finally {
+          set({ isLoadingCephFile: false })
+        }
+      },
+      
+      exportTemplate: (templateId) => {
+        const state = get()
+        const template = state.templates.find(t => t.id === templateId)
+        if (!template) {
+          console.error('Template not found for export:', templateId)
+          return
+        }
+        
+        // If this is the currently active template, include current line visibility state and measurement descriptions
+        let exportTemplate = template
+        if (templateId === state.defaultTemplateId) {
+          // Update template lines with current visibility from active lines
+          const updatedTemplateLines = template.lines.map(templateLine => {
+            const activeLine = state.lines.find(line => line.name === templateLine.name)
+            return activeLine ? { ...templateLine, visible: activeLine.visible } : templateLine
+          })
+          
+          exportTemplate = {
+            ...template,
+            lines: updatedTemplateLines,
+            measurementDescriptions: state.measurementDescriptions
+          }
+        }
+        
+        // Create export data with template and current standards
+        const exportData = {
+          version: '1.0',
+          metadata: {
+            exportDate: new Date().toISOString(),
+            application: 'Cephalometric Analysis Tool',
+            templateName: template.name
+          },
+          template: {
+            ...exportTemplate,
+            // Include current standards if this is the active template
+            analysisStandards: templateId === state.defaultTemplateId ? 
+              { ...template.analysisStandards, ...state.standards } : 
+              template.analysisStandards
+          }
+        }
+        
+        // Create and download the template file
+        const jsonString = JSON.stringify(exportData, null, 2)
+        const blob = new Blob([jsonString], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${template.name.replace(/[^a-zA-Z0-9]/g, '_')}_template.json`
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        
+        URL.revokeObjectURL(url)
+        console.log('Template exported successfully:', template.name)
+      },
+      
+      importTemplate: (templateData) => {
+        try {
+          const data = templateData as Record<string, unknown>
+
+          // Support both exported template JSON format ({ template: {...} })
+          // and .ceph file format ({ metadata: {...}, points: [...], ... })
+          let templateInfo: Template | null = null
+
+          if (data.template) {
+            // Standard template JSON export
+            templateInfo = data.template as Template
+          } else if (data.metadata && data.points) {
+            // .ceph file — reconstruct a template from the analysis data
+            const metadata = data.metadata as Record<string, unknown>
+            const cephPoints = data.points as any[]
+            const cephLines = data.lines as any[]
+            const cephAngles = data.angles as any[]
+            const cephDistances = data.distances as any[]
+
+            templateInfo = {
+              id: '',
+              name: (data.templateName as string) || (metadata?.fileName as string) || 'Imported from .ceph',
+              description: `Imported from .ceph file (${new Date().toLocaleDateString()})`,
+              version: 2,
+              createdAt: new Date(),
+              points: (cephPoints || []).map((p: any) => ({
+                name: p.name,
+                type: p.type,
+                visible: p.visible,
+                description: p.description || '',
+                intersectionData: p.intersectionData
+              })),
+              lines: (cephLines || []).map((l: any) => {
+                // Reconstruct pointNames from pointIds using the ceph file's points
+                let pointNames: [string, string] = ['', '']
+                if (l.pointIds && Array.isArray(l.pointIds) && l.pointIds.length === 2) {
+                  const p1 = cephPoints.find((p: any) => p.id === l.pointIds[0])
+                  const p2 = cephPoints.find((p: any) => p.id === l.pointIds[1])
+                  if (p1 && p2) {
+                    pointNames = [p1.name, p2.name]
+                  }
+                }
+                return {
+                  name: l.name,
+                  pointNames,
+                  visible: l.visible,
+                  color: l.color || '',
+                  extendedMode: l.extendedMode || false
+                }
+              }),
+              angles: (cephAngles || []).map((a: any) => {
+                const baseAngle = {
+                  name: a.name,
+                  description: a.description,
+                  type: a.type,
+                  visible: a.visible,
+                  isCustom: a.isCustom,
+                  standardValue: a.standardValue,
+                  standardDeviation: a.standardDeviation
+                }
+
+                // Reconstruct pointNames for three_point angles
+                if (a.type === 'three_point' && a.pointIds && Array.isArray(a.pointIds) && a.pointIds.length === 3) {
+                  const p1 = cephPoints.find((p: any) => p.id === a.pointIds[0])
+                  const p2 = cephPoints.find((p: any) => p.id === a.pointIds[1])
+                  const p3 = cephPoints.find((p: any) => p.id === a.pointIds[2])
+                  if (p1 && p2 && p3) {
+                    return { ...baseAngle, pointNames: [p1.name, p2.name, p3.name] as [string, string, string] }
+                  }
+                }
+
+                // Reconstruct lineNames for line_line angles
+                if (a.type === 'line_line' && a.lineIds && Array.isArray(a.lineIds) && a.lineIds.length === 2) {
+                  const l1 = cephLines.find((l: any) => l.id === a.lineIds[0])
+                  const l2 = cephLines.find((l: any) => l.id === a.lineIds[1])
+                  if (l1 && l2) {
+                    return { ...baseAngle, lineNames: [l1.name, l2.name] as [string, string] }
+                  }
+                }
+
+                return baseAngle
+              }),
+              distances: (cephDistances || []).map((d: any) => {
+                const baseDistance = {
+                  name: d.name,
+                  description: d.description || '',
+                  type: d.type,
+                  visible: d.visible,
+                  isCustom: d.isCustom || false,
+                  standardValue: d.standardValue,
+                  standardDeviation: d.standardDeviation
+                }
+
+                // Reconstruct pointNames for point_point distances
+                if (d.type === 'point_point' && d.pointIds && Array.isArray(d.pointIds) && d.pointIds.length === 2) {
+                  const p1 = cephPoints.find((p: any) => p.id === d.pointIds[0])
+                  const p2 = cephPoints.find((p: any) => p.id === d.pointIds[1])
+                  if (p1 && p2) {
+                    return { ...baseDistance, pointNames: [p1.name, p2.name] as [string, string] }
+                  }
+                }
+
+                // Reconstruct point/line names for point_line distances
+                if (d.type === 'point_line' && d.pointId && d.lineId) {
+                  const point = cephPoints.find((p: any) => p.id === d.pointId)
+                  const line = cephLines.find((l: any) => l.id === d.lineId)
+                  if (point && line) {
+                    return { ...baseDistance, pointName: point.name, lineName: line.name }
+                  }
+                }
+
+                return baseDistance
+              }),
+              analysisStandards: (data.analysisStandards as Record<string, any>) || {},
+              measurementDescriptions: (data.measurementDescriptions as Record<string, any>) || {}
+            }
+          }
+
+          if (!templateInfo || !templateInfo.name) {
+            throw new Error('Invalid template data')
+          }
+          
+          // Generate new ID and update creation date
+          const newTemplate: Template = {
+            ...templateInfo,
+            id: generateId(),
+            createdAt: new Date(),
+            // Ensure analysisStandards is included
+            analysisStandards: templateInfo.analysisStandards || {},
+            // Ensure measurementDescriptions is included
+            measurementDescriptions: templateInfo.measurementDescriptions || {}
+          }
+          
+          const state = get()
+          const updatedTemplates = [...state.templates, newTemplate]
+          
+          // Save to localStorage
+          saveTemplatesToStorage(updatedTemplates)
+          
+          set({ templates: updatedTemplates })
+          
+          console.log('Template imported successfully:', newTemplate.name)
+          
+          // Automatically select the imported template
+          get().setDefaultTemplate(newTemplate.id)
+          
+        } catch (error) {
+          console.error('Error importing template:', error)
+          throw new Error('Failed to import template. Please check the file format.')
+        }
+      },
+      
+      startFromScratch: () => {
+        const state = get()
+        if (!state.currentImage) {
+          console.log('No current image - cannot start from scratch')
+          return
+        }
+
+        console.log('Starting from scratch - clearing all template data...')
+
+        // Clear all current template data in a single atomic operation
+        set({
+          points: [
+            // Keep only IP1 and IP2 as they are permanent
+            {
+              id: generateId(),
+              name: 'IP1',
+              description: 'Initial reference point for measurement standardization (PERMANENT)',
+              type: 'reference',
+              x: -1,
+              y: -1,
+              imageId: state.currentImage.id,
+              visible: true
+            },
+            {
+              id: generateId(),
+              name: 'IP2',
+              description: 'Secondary reference point for angular and linear measurements (PERMANENT)',
+              type: 'reference',
+              x: -1,
+              y: -1,
+              imageId: state.currentImage.id,
+              visible: true
+            }
+          ],
+          lines: [],
+          angles: [],
+          distances: [],
+          // Clear all UI state that might interfere with point placement
+          selectedPointId: null,
+          selectedLineId: null,
+          selectedAngleId: null,
+          selectedDistanceId: null,
+          isPlacingPoint: false,
+          isPlacingSequence: false,
+          currentPlacementIndex: 0,
+          // Clear template-related state
+          defaultTemplateId: null,
+          lastUsedTemplateId: null,
+          standards: {},
+          measurementDescriptions: {},
+          measurementVisibility: {},
+          // Reset any loading states
+          isLoadingCephFile: false
+        })
+        
+        // Clear localStorage template selection
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('lastUsedTemplateId')
+        }
+        
+        // Trigger template change events to refresh dependent components
+        setTimeout(() => {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('templateChanged'))
+          }
+        }, 100)
+        
+        console.log('✅ Started from scratch - empty template with only IP1 and IP2')
+      },
+      
+      // UI actions
+      setActiveTab: (tab) => set({ activeTab: tab }),
+      setViewport: (transform) => set({ viewport: transform }),
+      
+      startPlacementSequence: () => {
+        const state = get()
+        const unplacedPoints = state.getPointsForCurrentImage().filter(p => 
+          (p.x < 0 || p.y < 0) && p.type !== 'intersection'
+        )
+        if (unplacedPoints.length > 0) {
+          set({ 
+            isPlacingSequence: true, 
+            isPlacingPoint: true,
+            currentPlacementIndex: 0,
+            selectedPointId: unplacedPoints[0].id
+          })
+        }
+      },
+      
+      stopPlacementSequence: () => {
+        set({ 
+          isPlacingSequence: false, 
+          isPlacingPoint: false,
+          currentPlacementIndex: 0,
+          selectedPointId: null
+        })
+      },
+      
+      nextPointInSequence: () => {
+        const state = get()
+        const unplacedPoints = state.getPointsForCurrentImage().filter(p => 
+          (p.x < 0 || p.y < 0) && p.type !== 'intersection'
+        )
+        
+        if (unplacedPoints.length > 0) {
+          // Always select the first unplaced point (since list shrinks as we place points)
+          set({ 
+            currentPlacementIndex: 0,
+            selectedPointId: unplacedPoints[0].id,
+            isPlacingPoint: true
+          })
+        } else {
+          // All points placed (trigger recalculation of intersections)
+          state.stopPlacementSequence()
+          state.recalculateIntersectionPoints()
+        }
+      },
+      
+      setClinicalNotes: (notes) => set({ clinicalNotes: notes }),
+      
+      // Harmony Box actions
+      setShowHarmonyBox: (show) => set({ showHarmonyBox: show }),
+      setHarmonyBoxOrangeLineOffset: (offset) => set({ harmonyBoxOrangeLineOffset: offset }),
+      
+      // Anatomical overlay actions
+      toggleAnatomicalOverlay: () => set((state) => ({
+        anatomicalOverlayVisible: !state.anatomicalOverlayVisible
+      })),
+      setIndividualOverlayVisibility: (overlay, visible) => set((state) => ({
+        individualOverlayVisibility: {
+          ...state.individualOverlayVisibility,
+          [overlay]: visible
+        }
+      })),
+
+      // Auto-save actions
+      setAutoSaveStatus: (status) => set({ autoSaveStatus: status }),
+      setLastAutoSaveTime: (time) => set({ lastAutoSaveTime: time }),
+
+      // Utility functions
+      getPointById: (id) => get().points.find(p => p.id === id),
+      getLineById: (id) => get().lines.find(l => l.id === id),
+      getAngleById: (id) => get().angles.find(a => a.id === id),
+      getDistanceById: (id) => get().distances.find(d => d.id === id),
+      
+      getPointsForCurrentImage: () => {
+        const state = get()
+        if (!state.currentImage) {
+          console.log('getPointsForCurrentImage: No current image')
+          return []
+        }
+        
+        const filteredPoints = state.points.filter(p => p.imageId === state.currentImage?.id)
+        console.log('getPointsForCurrentImage: Current image ID:', state.currentImage?.id)
+        console.log('getPointsForCurrentImage: Total points:', state.points.length)
+        console.log('getPointsForCurrentImage: Filtered points:', filteredPoints.length)
+        
+        if (state.points.length > 0 && filteredPoints.length === 0) {
+          console.log('getPointsForCurrentImage: Point imageIds vs current image ID:')
+          state.points.slice(0, 3).forEach((p, i) => {
+            console.log(`  Point ${i}: imageId=${p.imageId}, currentImageId=${state.currentImage?.id}`)
+          })
+        }
+        
+        return filteredPoints
+      },
+      
+      calculatePixelDistance: (pointId1: string, pointId2: string) => {
+        const state = get()
+        const p1 = state.getPointById(pointId1)
+        const p2 = state.getPointById(pointId2)
+        if (!p1 || !p2) return null
+        
+        return Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2))
+      },
+      
+      calculateRealWorldDistance: (pointId1, pointId2) => {
+        const state = get()
+        const pixelDistance = state.calculatePixelDistance(pointId1, pointId2)
+        if (!pixelDistance || !state.referenceScale) return null
+        
+        return pixelDistance / state.referenceScale.scaleFactor
+      },
+      
+      // Intersection point creation
+      createLineIntersectionPoint: (line1Id, line2Id, name, imageId) => {
+        const point: Omit<Point, 'id'> = {
+          name,
+          x: -1, // Will be calculated later
+          y: -1,
+          type: 'intersection',
+          visible: true,
+          imageId,
+          intersectionData: {
+            type: 'line-line',
+            lineIds: [line1Id, line2Id]
+          }
+        }
+        
+        get().addPoint(point)
+        get().recalculateIntersectionPoints()
+      },
+      
+      createPerpendicularIntersectionPoint: (pointId, lineId, name, imageId) => {
+        const point: Omit<Point, 'id'> = {
+          name,
+          x: -1, // Will be calculated later
+          y: -1,
+          type: 'intersection',
+          visible: true,
+          imageId,
+          intersectionData: {
+            type: 'point-line',
+            pointId,
+            lineId
+          }
+        }
+        
+        get().addPoint(point)
+        get().recalculateIntersectionPoints()
+      },
+      
+      // Auto-calculation
+      recalculateIntersectionPoints: () => {
+        try {
+          console.log('Recalculating intersection points...')
+          const state = get()
+          
+          const intersectionPoints = state.points.filter(p => p.type === 'intersection')
+          console.log('Found', intersectionPoints.length, 'intersection points to recalculate')
+          
+          set({
+            points: state.points.map(point => {
+              if (point.type !== 'intersection' || !point.intersectionData) {
+                return point
+              }
+              
+              let newX = -1
+              let newY = -1
+              
+              if (point.intersectionData.type === 'line-line' && point.intersectionData.lineIds) {
+                const [line1Id, line2Id] = point.intersectionData.lineIds
+                const line1 = state.getLineById(line1Id)
+                const line2 = state.getLineById(line2Id)
+                
+                if (line1 && line2) {
+                  const intersection = findLineIntersection(line1, line2, state.points)
+                  if (intersection) {
+                    newX = intersection.x
+                    newY = intersection.y
+                  }
+                }
+              } else if (point.intersectionData.type === 'point-line' && 
+                         point.intersectionData.pointId && 
+                         point.intersectionData.lineId) {
+                const sourcePoint = state.getPointById(point.intersectionData.pointId)
+                const line = state.getLineById(point.intersectionData.lineId)
+                
+                if (sourcePoint && line && sourcePoint.x >= 0 && sourcePoint.y >= 0) {
+                  const intersection = findPerpendicularIntersection(sourcePoint, line, state.points)
+                  if (intersection) {
+                    newX = intersection.x
+                    newY = intersection.y
+                  }
+                }
+              }
+              
+              return {
+                ...point,
+                x: newX,
+                y: newY
+              }
+            })
+          })
+          
+          console.log('Finished recalculating intersection points')
+        } catch (error) {
+          console.error('Error recalculating intersection points:', error)
+        }
+      },
+
+      // Simplified template matching using modification tracking
+      getCurrentMatchingTemplateId: () => {
+        const state = get()
+        
+        // If configuration has been modified since loading a template, no template matches
+        if (state.isConfigurationModified) {
+          return null
+        }
+        
+        // Otherwise, return the last used template (if any)
+        return state.lastUsedTemplateId
+      }
+    }),
+    {
+      name: 'cephalometric-store',
+      enabled: isDev // Only enable devtools in development for Intel Mac optimization
+    }
+  )
+)
+
+// Initialize default descriptions when store is created
+// This ensures descriptions are available for PDF export even if Analysis tab is never opened
+useCephalometricStore.getState().initializeDefaultDescriptions()
+
+// Auto-load last used template on app startup for template persistence across sessions
+if (typeof window !== 'undefined') {
+  // Wait for store to be fully initialized before loading template
+  setTimeout(() => {
+    const state = useCephalometricStore.getState()
+    const lastUsedTemplateId = state.lastUsedTemplateId
+    
+    if (lastUsedTemplateId && lastUsedTemplateId !== 'standard-cephalometric') {
+      // Check if the template still exists in saved templates
+      const templateExists = state.templates.find(t => t.id === lastUsedTemplateId)
+      
+      if (templateExists) {
+        console.log('Auto-loading persisted template on startup:', templateExists.name)
+
+        // Restore only template metadata on startup — actual points/lines are created
+        // when an image is loaded via setCurrentImage → loadTemplate
+        try {
+          const template = templateExists
+
+          useCephalometricStore.setState({
+            standards: template.analysisStandards || {},
+            measurementDescriptions: template.measurementDescriptions || {},
+            defaultTemplateId: lastUsedTemplateId,
+            lastUsedTemplateId: lastUsedTemplateId
+          })
+
+          console.log('✅ Successfully restored template metadata on startup, defaultTemplateId:', lastUsedTemplateId)
+        } catch (error) {
+          console.error('Error auto-loading template on startup:', error)
+        }
+      } else {
+        console.log('Last used template no longer exists, clearing from localStorage')
+        localStorage.removeItem('lastUsedTemplateId')
+        useCephalometricStore.setState({
+          lastUsedTemplateId: null,
+          defaultTemplateId: null
+        })
+      }
+    }
+  }, 100) // Small delay to ensure store is fully ready
+}

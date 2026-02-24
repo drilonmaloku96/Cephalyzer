@@ -1,0 +1,220 @@
+import { StateCreator, PointsState, PointsActions } from './types'
+import { Point } from '../../types/cephalometric'
+import { generateId } from './utils'
+
+/**
+ * Points slice for managing anatomical landmark points
+ */
+export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
+  set,
+  get
+) => ({
+  // State
+  points: [],
+  selectedPointId: null,
+  pointsVisible: true,
+  softTissueVisible: true,
+  lastPlacedPointId: null,
+  undoHistory: [],
+
+  // Actions
+  addPoint: (point) => {
+    set((state) => ({
+      points: [...state.points, { ...point, id: generateId() }],
+      isConfigurationModified: true
+    }))
+  },
+
+  updatePoint: (id, updates) => {
+    const currentState = get()
+    const originalPoint = currentState.points.find((p) => p.id === id)
+
+    // Track if this is a new point placement (moving from unplaced to placed)
+    const isNewPlacement =
+      originalPoint &&
+      originalPoint.x < 0 &&
+      originalPoint.y < 0 &&
+      updates.x !== undefined &&
+      updates.y !== undefined &&
+      updates.x >= 0 &&
+      updates.y >= 0
+
+    // If it's a new placement, save to undo history
+    if (isNewPlacement && originalPoint) {
+      set((state) => {
+        const updatedPoints = state.points.map((point) =>
+          point.id === id ? { ...point, ...updates } : point
+        )
+        // Sync pointsVisible when individual point visibility changes
+        const pointsVisible =
+          'visible' in updates
+            ? updatedPoints.some((p) => p.visible && p.type !== 'soft_tissue')
+            : state.pointsVisible
+        return {
+          points: updatedPoints,
+          pointsVisible,
+          lastPlacedPointId: id,
+          undoHistory: [
+            ...state.undoHistory,
+            {
+              type: 'point' as const,
+              id,
+              data: { ...originalPoint, ...updates } as Point
+            }
+          ].slice(-10) // Keep only last 10 actions
+        }
+      })
+    } else {
+      set((state) => {
+        const updatedPoints = state.points.map((point) =>
+          point.id === id ? { ...point, ...updates } : point
+        )
+        // Sync pointsVisible when individual point visibility changes
+        const pointsVisible =
+          'visible' in updates
+            ? updatedPoints.some((p) => p.visible && p.type !== 'soft_tissue')
+            : state.pointsVisible
+        return {
+          points: updatedPoints,
+          pointsVisible
+        }
+      })
+    }
+
+    // Recalculate intersections when any point is updated
+    get().recalculateIntersectionPoints()
+
+    // Auto-set/update reference scale when IP1 or IP2 are moved
+    const state = get()
+    const updatedPoint = state.getPointById(id)
+    if (
+      updatedPoint &&
+      (updatedPoint.name === 'IP1' || updatedPoint.name === 'IP2') &&
+      updates.x !== undefined &&
+      updates.y !== undefined &&
+      updates.x >= 0 &&
+      updates.y >= 0
+    ) {
+      // Check if both IP1 and IP2 are placed
+      const ip1 = state.points.find(
+        (p) => p.name === 'IP1' && p.imageId === state.currentImage?.id
+      )
+      const ip2 = state.points.find(
+        (p) => p.name === 'IP2' && p.imageId === state.currentImage?.id
+      )
+
+      if (ip1 && ip2 && ip1.x >= 0 && ip1.y >= 0 && ip2.x >= 0 && ip2.y >= 0) {
+        const existingScale = state.referenceScale
+        const defaultRealDistance = existingScale?.realWorldDistance || 25 // Use existing distance or default 25mm
+
+        console.log(
+          `🔄 Auto-updating reference scale: IP1/IP2 moved (distance: ${defaultRealDistance}mm)`
+        )
+
+        const pixelDistance = state.calculatePixelDistance(ip1.id, ip2.id)
+
+        if (pixelDistance) {
+          const scaleFactor = pixelDistance / defaultRealDistance
+
+          const scale = {
+            pointIds: [ip1.id, ip2.id] as [string, string],
+            realWorldDistance: defaultRealDistance,
+            pixelDistance,
+            scaleFactor
+          }
+
+          state.setReferenceScale(scale)
+          console.log(
+            `✅ Updated reference scale: ${defaultRealDistance}mm = ${pixelDistance.toFixed(
+              1
+            )}px (scale: ${scaleFactor.toFixed(3)})`
+          )
+        }
+      }
+    }
+  },
+
+  removePoint: (id) =>
+    set((state) => {
+      // Prevent removal of IP1 and IP2 - they are permanent reference points
+      const pointToRemove = state.points.find((p) => p.id === id)
+      if (
+        pointToRemove &&
+        (pointToRemove.name === 'IP1' || pointToRemove.name === 'IP2')
+      ) {
+        console.warn(
+          `⚠️ Cannot remove ${pointToRemove.name}: This is a permanent reference point`
+        )
+        return state // Return unchanged state
+      }
+
+      return {
+        ...state,
+        points: state.points.filter((point) => point.id !== id),
+        selectedPointId: state.selectedPointId === id ? null : state.selectedPointId,
+        isConfigurationModified: true
+      }
+    }),
+
+  clearAllPoints: () =>
+    set((state) => ({
+      points: state.currentImage
+        ? state.points.map((point) =>
+            point.imageId === state.currentImage?.id
+              ? { ...point, x: -1, y: -1 }
+              : point
+          )
+        : state.points,
+      selectedPointId: null,
+      isPlacingPoint: false,
+      isPlacingSequence: false,
+      currentPlacementIndex: 0
+    })),
+
+  setSelectedPoint: (id) => set({ selectedPointId: id }),
+
+  togglePointsVisibility: () =>
+    set((state) => {
+      const newVisible = !state.pointsVisible
+      return {
+        pointsVisible: newVisible,
+        points: state.points.map((p) =>
+          p.type === 'soft_tissue' ? p : { ...p, visible: newVisible }
+        )
+      }
+    }),
+
+  toggleSoftTissueVisibility: () =>
+    set((state) => ({
+      softTissueVisible: !state.softTissueVisible
+    })),
+
+  undoLastPoint: () => {
+    const currentState = get()
+    if (currentState.undoHistory.length > 0) {
+      // Find the last placement in history (most recent)
+      const lastAction = currentState.undoHistory[currentState.undoHistory.length - 1]
+      if (lastAction.type === 'point') {
+        // Reset the point to unplaced position (-1, -1)
+        set((state) => {
+          // Update the last placed point ID to the previous one in history (if any)
+          const newHistory = state.undoHistory.slice(0, -1)
+          const newLastPlacedPointId =
+            newHistory.length > 0 ? newHistory[newHistory.length - 1].id : null
+
+          return {
+            points: state.points.map((point) =>
+              point.id === lastAction.id ? { ...point, x: -1, y: -1 } : point
+            ),
+            lastPlacedPointId: newLastPlacedPointId,
+            undoHistory: newHistory,
+            selectedPointId: lastAction.id // Auto-select the undone point for immediate re-placement
+          }
+        })
+
+        // Recalculate intersections after undo
+        get().recalculateIntersectionPoints()
+      }
+    }
+  }
+})
