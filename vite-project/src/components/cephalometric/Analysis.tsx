@@ -13,201 +13,14 @@ import {
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { EditDescriptionDialog } from './EditDescriptionDialog'
 import { DescriptionStatus } from './DescriptionStatus'
+import {
+  calculateCephalometricAngle,
+  calculateSpecificDistance,
+  calculatePointPointDistanceMm,
+  calculatePointLineDistanceMm,
+  measurementPointsExist as engineMeasurementPointsExist,
+} from '@/lib/measurement-calculations'
 
-// Helper function to get a point by name
-const getPoint = (name: string, points: any[]) => 
-  points.find(p => p.name === name && p.x >= 0 && p.y >= 0)
-
-// Calculate cephalometric-specific angles using the original clinical methods
-const calculateCephalometricAngle = (angleName: string, points: any[]): number | null => {
-  try {
-    switch (angleName) {
-      case 'SNA': {
-        const s = getPoint('S', points), n = getPoint('N', points), a = getPoint('A', points)
-        if (s && n && a) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(a.y - n.y, a.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'SNB': {
-        const s = getPoint('S', points), n = getPoint('N', points), b = getPoint('B', points)
-        if (s && n && b) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(b.y - n.y, b.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'ANB': {
-        // ANB = SNA - SNB (signed: negative = Class III)
-        const snaVal = calculateCephalometricAngle('SNA', points)
-        const snbVal = calculateCephalometricAngle('SNB', points)
-        if (snaVal !== null && snbVal !== null) {
-          return Math.round((snaVal - snbVal) * 10) / 10
-        }
-        break
-      }
-      case 'SNPg': {
-        const s = getPoint('S', points), n = getPoint('N', points), pog = getPoint('Pog', points)
-        if (s && n && pog) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(pog.y - n.y, pog.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'NSBa': {
-        const n = getPoint('N', points), s = getPoint('S', points), ba = getPoint('Ba', points)
-        if (n && s && ba) {
-          const angle1 = Math.atan2(n.y - s.y, n.x - s.x)
-          const angle2 = Math.atan2(ba.y - s.y, ba.x - s.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'Gn-Go-Ar': {
-        const gn = getPoint('Gn', points), go = getPoint('Go', points), ar = getPoint('Ar', points)
-        if (gn && go && ar) {
-          const gnGo_vector = { x: go.x - gn.x, y: go.y - gn.y }
-          const goAr_vector = { x: ar.x - go.x, y: ar.y - go.y }
-          const dotProduct = gnGo_vector.x * goAr_vector.x + gnGo_vector.y * goAr_vector.y
-          const magnitude1 = Math.sqrt(gnGo_vector.x * gnGo_vector.x + gnGo_vector.y * gnGo_vector.y)
-          const magnitude2 = Math.sqrt(goAr_vector.x * goAr_vector.x + goAr_vector.y * goAr_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result < 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'ML-NSL': {
-        const me = getPoint('Me', points), t2 = getPoint('T2', points), n = getPoint('N', points), s = getPoint('S', points)
-        if (me && t2 && n && s) {
-          const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-          const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-          const dotProduct = ml_vector.x * nsl_vector.x + ml_vector.y * nsl_vector.y
-          const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-          const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'NL-NSL': {
-        const spa = getPoint('Spa', points), spp = getPoint('Spp', points), n = getPoint('N', points), s = getPoint('S', points)
-        if (spa && spp && n && s) {
-          const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-          const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-          const dotProduct = nl_vector.x * nsl_vector.x + nl_vector.y * nsl_vector.y
-          const magnitude1 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-          const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'ML-NL': {
-        const me = getPoint('Me', points), t2 = getPoint('T2', points), spa = getPoint('Spa', points), spp = getPoint('Spp', points)
-        if (me && t2 && spa && spp) {
-          const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-          const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-          const dotProduct = ml_vector.x * nl_vector.x + ml_vector.y * nl_vector.y
-          const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-          const magnitude2 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'Interinzisalwinkel': {
-        const okIs1 = getPoint('OK IS1', points), okAp1 = getPoint('OK Ap1', points), ukIs1 = getPoint('UK IS1', points), ukAp1 = getPoint('UK AP1', points)
-        if (okIs1 && okAp1 && ukIs1 && ukAp1) {
-          const upper_vector = { x: okIs1.x - okAp1.x, y: okIs1.y - okAp1.y }
-          const lower_vector = { x: ukIs1.x - ukAp1.x, y: ukIs1.y - ukAp1.y }
-          const dotProduct = upper_vector.x * lower_vector.x + upper_vector.y * lower_vector.y
-          const magnitude1 = Math.sqrt(upper_vector.x * upper_vector.x + upper_vector.y * upper_vector.y)
-          const magnitude2 = Math.sqrt(lower_vector.x * lower_vector.x + lower_vector.y * lower_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            return Math.round(Math.acos(clampedCos) * (180 / Math.PI) * 10) / 10
-          }
-        }
-        break
-      }
-      case '1er-NA': {
-        const okIs1 = getPoint('OK IS1', points), okAp1 = getPoint('OK Ap1', points), n = getPoint('N', points), a = getPoint('A', points)
-        if (okIs1 && okAp1 && n && a) {
-          const incisor_vector = { x: okIs1.x - okAp1.x, y: okIs1.y - okAp1.y }
-          const na_vector = { x: a.x - n.x, y: a.y - n.y }
-          const dotProduct = incisor_vector.x * na_vector.x + incisor_vector.y * na_vector.y
-          const magnitude1 = Math.sqrt(incisor_vector.x * incisor_vector.x + incisor_vector.y * incisor_vector.y)
-          const magnitude2 = Math.sqrt(na_vector.x * na_vector.x + na_vector.y * na_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case '1er-NB': {
-        const ukIs1 = getPoint('UK IS1', points), ukAp1 = getPoint('UK AP1', points), n = getPoint('N', points), b = getPoint('B', points)
-        if (ukIs1 && ukAp1 && n && b) {
-          const incisor_vector = { x: ukIs1.x - ukAp1.x, y: ukIs1.y - ukAp1.y }
-          const nb_vector = { x: b.x - n.x, y: b.y - n.y }
-          const dotProduct = incisor_vector.x * nb_vector.x + incisor_vector.y * nb_vector.y
-          const magnitude1 = Math.sqrt(incisor_vector.x * incisor_vector.x + incisor_vector.y * incisor_vector.y)
-          const magnitude2 = Math.sqrt(nb_vector.x * nb_vector.x + nb_vector.y * nb_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      default:
-        return null
-    }
-  } catch (error) {
-    console.error(`Error calculating angle ${angleName}:`, error)
-    return null
-  }
-  return null
-}
 
 interface AnalysisResult {
   name: string
@@ -235,6 +48,7 @@ export function Analysis() {
     distances,
     lines,
     referenceScale,
+    calculateRealWorldDistance,
     calculateAngle,
     updateAngle,
     updateDistance,
@@ -296,220 +110,6 @@ export function Analysis() {
     return descriptions[measurementName] || measurementName
   }
 
-  // Calculate specific angle from points
-  const calculateSpecificAngle = (measurementName: string, points: any[]): number | null => {
-    const getPoint = (name: string) => points.find(p => p.name === name && p.x >= 0 && p.y >= 0)
-    
-    try {
-      switch (measurementName) {
-        case 'SNA': {
-          const s = getPoint('S'), n = getPoint('N'), a = getPoint('A')
-          if (s && n && a) {
-            const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-            const angle2 = Math.atan2(a.y - n.y, a.x - n.x)
-            let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-            if (result > 180) result = 360 - result
-            return result
-          }
-          break
-        }
-        case 'SNB': {
-          const s = getPoint('S'), n = getPoint('N'), b = getPoint('B')
-          if (s && n && b) {
-            const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-            const angle2 = Math.atan2(b.y - n.y, b.x - n.x)
-            let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-            if (result > 180) result = 360 - result
-            return result
-          }
-          break
-        }
-        case 'ANB': {
-          // ANB = SNA - SNB (signed: negative = Class III)
-          const sna = calculateSpecificAngle('SNA', points)
-          const snb = calculateSpecificAngle('SNB', points)
-          if (sna !== null && snb !== null) {
-            return Math.round((sna - snb) * 10) / 10
-          }
-          break
-        }
-        case 'SNPg': {
-          const s = getPoint('S'), n = getPoint('N'), pog = getPoint('Pog')
-          if (s && n && pog) {
-            const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-            const angle2 = Math.atan2(pog.y - n.y, pog.x - n.x)
-            let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-            if (result > 180) result = 360 - result
-            return result
-          }
-          break
-        }
-        case 'NSBa': {
-          const n = getPoint('N'), s = getPoint('S'), ba = getPoint('Ba')
-          if (n && s && ba) {
-            const angle1 = Math.atan2(n.y - s.y, n.x - s.x)
-            const angle2 = Math.atan2(ba.y - s.y, ba.x - s.x)
-            let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-            if (result > 180) result = 360 - result
-            return result
-          }
-          break
-        }
-        case 'Gn-Go-Ar': {
-          // Angle of intersection between Gn-Go line and Go-Ar line
-          const gn = getPoint('Gn'), go = getPoint('Go'), ar = getPoint('Ar')
-          if (gn && go && ar) {
-            // Calculate vectors for both lines
-            const gnGo_vector = { x: go.x - gn.x, y: go.y - gn.y }
-            const goAr_vector = { x: ar.x - go.x, y: ar.y - go.y }
-            
-            // Calculate angle between vectors using dot product
-            const dotProduct = gnGo_vector.x * goAr_vector.x + gnGo_vector.y * goAr_vector.y
-            const magnitude1 = Math.sqrt(gnGo_vector.x * gnGo_vector.x + gnGo_vector.y * gnGo_vector.y)
-            const magnitude2 = Math.sqrt(goAr_vector.x * goAr_vector.x + goAr_vector.y * goAr_vector.y)
-            
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              let result = Math.acos(clampedCos) * (180 / Math.PI)
-              // For Gn-Go-Ar, we want the obtuse angle (clinically relevant)
-              if (result < 90) result = 180 - result
-              return result
-            }
-          }
-          break
-        }
-        case 'ML-NSL': {
-          // Mandibular line (T2-Me) to Nasion-Sella line
-          const me = getPoint('Me'), t2 = getPoint('T2'), n = getPoint('N'), s = getPoint('S')
-          if (me && t2 && n && s) {
-            // Calculate angle between two lines using dot product
-            const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-            const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-            const dotProduct = ml_vector.x * nsl_vector.x + ml_vector.y * nsl_vector.y
-            const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-            const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              let result = Math.acos(clampedCos) * (180 / Math.PI)
-              if (result > 90) result = 180 - result
-              return result
-            }
-          }
-          break
-        }
-        case 'NL-NSL': {
-          // Nasal line (Spa-Spp) to Nasion-Sella line
-          const spa = getPoint('Spa'), spp = getPoint('Spp'), n = getPoint('N'), s = getPoint('S')
-          if (spa && spp && n && s) {
-            const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-            const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-            const dotProduct = nl_vector.x * nsl_vector.x + nl_vector.y * nsl_vector.y
-            const magnitude1 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-            const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              let result = Math.acos(clampedCos) * (180 / Math.PI)
-              if (result > 90) result = 180 - result
-              return result
-            }
-          }
-          break
-        }
-        case 'ML-NL': {
-          // Mandibular line (T2-Me) to Nasal line angle
-          const me = getPoint('Me'), t2 = getPoint('T2'), spa = getPoint('Spa'), spp = getPoint('Spp')
-          if (me && t2 && spa && spp) {
-            const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-            const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-            const dotProduct = ml_vector.x * nl_vector.x + ml_vector.y * nl_vector.y
-            const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-            const magnitude2 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              let result = Math.acos(clampedCos) * (180 / Math.PI)
-              if (result > 90) result = 180 - result
-              return result
-            }
-          }
-          break
-        }
-        case 'Interinzisalwinkel': {
-          // Interincisal angle between upper and lower incisors
-          const okIs1 = getPoint('OK IS1'), okAp1 = getPoint('OK Ap1'), ukIs1 = getPoint('UK IS1'), ukAp1 = getPoint('UK AP1')
-          if (okIs1 && okAp1 && ukIs1 && ukAp1) {
-            const upper_vector = { x: okIs1.x - okAp1.x, y: okIs1.y - okAp1.y }
-            const lower_vector = { x: ukIs1.x - ukAp1.x, y: ukIs1.y - ukAp1.y }
-            const dotProduct = upper_vector.x * lower_vector.x + upper_vector.y * lower_vector.y
-            const magnitude1 = Math.sqrt(upper_vector.x * upper_vector.x + upper_vector.y * upper_vector.y)
-            const magnitude2 = Math.sqrt(lower_vector.x * lower_vector.x + lower_vector.y * lower_vector.y)
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              return Math.acos(clampedCos) * (180 / Math.PI)
-            }
-          }
-          break
-        }
-        case '1er-NA': {
-          // Upper incisor to NA line angle
-          const okIs1 = getPoint('OK IS1'), okAp1 = getPoint('OK Ap1'), n = getPoint('N'), a = getPoint('A')
-          if (okIs1 && okAp1 && n && a) {
-            const incisor_vector = { x: okIs1.x - okAp1.x, y: okIs1.y - okAp1.y }
-            const na_vector = { x: a.x - n.x, y: a.y - n.y }
-            const dotProduct = incisor_vector.x * na_vector.x + incisor_vector.y * na_vector.y
-            const magnitude1 = Math.sqrt(incisor_vector.x * incisor_vector.x + incisor_vector.y * incisor_vector.y)
-            const magnitude2 = Math.sqrt(na_vector.x * na_vector.x + na_vector.y * na_vector.y)
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              let result = Math.acos(clampedCos) * (180 / Math.PI)
-              if (result > 90) result = 180 - result
-              return result
-            }
-          }
-          break
-        }
-        case '1er-NB': {
-          // Lower incisor to NB line angle
-          const ukIs1 = getPoint('UK IS1'), ukAp1 = getPoint('UK AP1'), n = getPoint('N'), b = getPoint('B')
-          if (ukIs1 && ukAp1 && n && b) {
-            const incisor_vector = { x: ukIs1.x - ukAp1.x, y: ukIs1.y - ukAp1.y }
-            const nb_vector = { x: b.x - n.x, y: b.y - n.y }
-            const dotProduct = incisor_vector.x * nb_vector.x + incisor_vector.y * nb_vector.y
-            const magnitude1 = Math.sqrt(incisor_vector.x * incisor_vector.x + incisor_vector.y * incisor_vector.y)
-            const magnitude2 = Math.sqrt(nb_vector.x * nb_vector.x + nb_vector.y * nb_vector.y)
-            if (magnitude1 > 0 && magnitude2 > 0) {
-              const cosAngle = dotProduct / (magnitude1 * magnitude2)
-              const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-              let result = Math.acos(clampedCos) * (180 / Math.PI)
-              if (result > 90) result = 180 - result
-              return result
-            }
-          }
-          break
-        }
-        default:
-          return null
-      }
-    } catch (error) {
-      console.error('Error calculating angle:', measurementName, error)
-      return null
-    }
-    
-    return null
-  }
-
-  // Signed perpendicular distance: positive = anterior, negative = posterior
-  const calculatePerpendicularDistance = (point: any, linePoint1: any, linePoint2: any): number => {
-    const A = linePoint2.y - linePoint1.y
-    const B = linePoint1.x - linePoint2.x
-    const C = linePoint2.x * linePoint1.y - linePoint1.x * linePoint2.y
-    return (A * point.x + B * point.y + C) / Math.sqrt(A * A + B * B)
-  }
 
   const currentImagePoints = getPointsForCurrentImage()
   const placedPoints = currentImagePoints.filter(p => p.x >= 0 && p.y >= 0)
@@ -548,39 +148,9 @@ export function Analysis() {
     })
   }, [angles.length, calculateAngle]) // Only when new angles are added
 
-  // Helper function to check if required points exist for a measurement
-  const measurementPointsExist = (measurementName: string): boolean => {
-    const getPoint = (name: string) => currentImagePoints.find(p => p.name === name)
-    
-    switch (measurementName) {
-      case 'SNA':
-        return !!(getPoint('S') && getPoint('N') && getPoint('A'))
-      case 'SNB':
-        return !!(getPoint('S') && getPoint('N') && getPoint('B'))
-      case 'ANB':
-        return !!(getPoint('S') && getPoint('N') && getPoint('A') && getPoint('B'))
-      case 'SNPg':
-        return !!(getPoint('S') && getPoint('N') && getPoint('Pog'))
-      case 'NSBa':
-        return !!(getPoint('N') && getPoint('S') && getPoint('Ba'))
-      case 'Gn-Go-Ar':
-        return !!(getPoint('Gn') && getPoint('Go') && getPoint('Ar'))
-      case 'ML-NSL':
-        return !!(getPoint('Me') && getPoint('T2') && getPoint('N') && getPoint('S'))
-      case 'NL-NSL':
-        return !!(getPoint('Spa') && getPoint('Spp') && getPoint('N') && getPoint('S'))
-      case 'ML-NL':
-        return !!(getPoint('Me') && getPoint('T2') && getPoint('Spa') && getPoint('Spp'))
-      case 'Interinzisalwinkel':
-        return !!(getPoint('OK IS1') && getPoint('OK Ap1') && getPoint('UK IS1') && getPoint('UK AP1'))
-      case '1er-NA':
-        return !!(getPoint('OK IS1') && getPoint('OK Ap1') && getPoint('N') && getPoint('A'))
-      case '1er-NB':
-        return !!(getPoint('UK IS1') && getPoint('UK AP1') && getPoint('N') && getPoint('B'))
-      default:
-        return true // For unknown measurements, show them
-    }
-  }
+  // Single source of truth for point requirements (engine copy)
+  const measurementPointsExist = (measurementName: string): boolean =>
+    engineMeasurementPointsExist(measurementName, currentImagePoints)
 
   const getAnalysisResults = useCallback((): AnalysisResult[] => {
     const results: AnalysisResult[] = []
@@ -593,13 +163,10 @@ export function Analysis() {
         return
       }
       
-      // Calculate the angle value
-      let currentValue = angle.value || null
-      
-      // If no value is stored, calculate it using the specific cephalometric method
-      if (currentValue === null && currentImagePoints.length > 0) {
-        currentValue = calculateCephalometricAngle(angle.name, currentImagePoints)
-      }
+      // Standard angles are always computed fresh from the shared engine —
+      // the stored value can be stale from a previous image or point layout.
+      let currentValue = calculateCephalometricAngle(angle.name, currentImagePoints)
+      if (currentValue === null) currentValue = angle.value ?? null
       
       // Use updated standards from state, fallback to angle's standard values, then hardcoded standards
       const standard = {
@@ -666,9 +233,9 @@ export function Analysis() {
         value: standards[angle.name]?.value ?? angle.standardValue ?? 0,
         deviation: standards[angle.name]?.deviation ?? angle.standardDeviation ?? 0
       }
-      const currentValue = angle.value || null
+      const currentValue = angle.value ?? null
       const difference = currentValue !== null ? currentValue - standard.value : null
-      
+
       let status: 'normal' | 'warning' | 'alert' = 'normal'
       if (difference !== null && standard.deviation > 0) {
         const absDeviation = Math.abs(difference)
@@ -721,60 +288,24 @@ export function Analysis() {
       let currentValue: number | null = null
       let status: 'normal' | 'warning' | 'alert' = 'normal'
       
-      // Calculate specific measurements based on distance type
+      // Calculate specific measurements based on distance type — all via the engine
       if (currentImagePoints.length > 0 && referenceScale) {
         if (distance.type === 'specific') {
-          // Calculate specific distances like Wits, 1er-NA (mm), etc.
-          if (distance.name === 'Wits') {
-            const oaPoint = currentImagePoints.find(p => p.name === 'OA' && p.x >= 0 && p.y >= 0)
-            const obPoint = currentImagePoints.find(p => p.name === 'OB' && p.x >= 0 && p.y >= 0)
-            if (oaPoint && obPoint) {
-              const horizontalDistance = oaPoint.x - obPoint.x
-              currentValue = Math.round((horizontalDistance / referenceScale.scaleFactor) * 100) / 100
-            }
-          } else if (distance.name === '1er-NA (mm)') {
-            const nPoint = currentImagePoints.find(p => p.name === 'N' && p.x >= 0 && p.y >= 0)
-            const aPoint = currentImagePoints.find(p => p.name === 'A' && p.x >= 0 && p.y >= 0)
-            const incPoint = currentImagePoints.find(p => p.name === 'OK IS1' && p.x >= 0 && p.y >= 0)
-            if (nPoint && aPoint && incPoint) {
-              const pixelDistance = calculatePerpendicularDistance(incPoint, nPoint, aPoint)
-              currentValue = Math.round((pixelDistance / referenceScale.scaleFactor) * 100) / 100
-            }
-          } else if (distance.name === '1er-NB (mm)') {
-            const nPoint = currentImagePoints.find(p => p.name === 'N' && p.x >= 0 && p.y >= 0)
-            const bPoint = currentImagePoints.find(p => p.name === 'B' && p.x >= 0 && p.y >= 0)
-            const incPoint = currentImagePoints.find(p => p.name === 'UK IS1' && p.x >= 0 && p.y >= 0)
-            if (nPoint && bPoint && incPoint) {
-              const pixelDistance = calculatePerpendicularDistance(incPoint, nPoint, bPoint)
-              currentValue = Math.round((pixelDistance / referenceScale.scaleFactor) * 100) / 100
-            }
-          } else if (distance.name === 'Kinngrübchen-NB (mm)') {
-            const nPoint = currentImagePoints.find(p => p.name === 'N' && p.x >= 0 && p.y >= 0)
-            const bPoint = currentImagePoints.find(p => p.name === 'B' && p.x >= 0 && p.y >= 0)
-            const pogPoint = currentImagePoints.find(p => p.name === 'Pog' && p.x >= 0 && p.y >= 0)
-            if (nPoint && bPoint && pogPoint) {
-              const pixelDistance = calculatePerpendicularDistance(pogPoint, nPoint, bPoint)
-              currentValue = Math.round((pixelDistance / referenceScale.scaleFactor) * 100) / 100
-            }
-          }
+          currentValue = calculateSpecificDistance(distance.name, currentImagePoints, calculateRealWorldDistance, referenceScale)
         } else if (distance.type === 'point_point' && distance.pointIds && distance.pointIds.length >= 2) {
-          // Calculate distance between two points
           const point1 = currentImagePoints.find(p => p.id === distance.pointIds![0])
           const point2 = currentImagePoints.find(p => p.id === distance.pointIds![1])
           if (point1 && point2) {
-            const pixelDistance = Math.sqrt(Math.pow(point2.x - point1.x, 2) + Math.pow(point2.y - point1.y, 2))
-            currentValue = Math.round((pixelDistance / referenceScale.scaleFactor) * 100) / 100
+            currentValue = calculatePointPointDistanceMm(point1, point2, referenceScale)
           }
         } else if (distance.type === 'point_line' && distance.pointId && distance.lineId) {
-          // Calculate distance from point to line (custom distances use absolute value)
           const point = currentImagePoints.find(p => p.id === distance.pointId)
           const line = lines.find(l => l.id === distance.lineId)
           if (point && line) {
             const linePoint1 = currentImagePoints.find(p => p.id === line.pointIds[0])
             const linePoint2 = currentImagePoints.find(p => p.id === line.pointIds[1])
             if (linePoint1 && linePoint2) {
-              const pixelDistance = Math.abs(calculatePerpendicularDistance(point, linePoint1, linePoint2))
-              currentValue = Math.round((pixelDistance / referenceScale.scaleFactor) * 100) / 100
+              currentValue = calculatePointLineDistanceMm(point, linePoint1, linePoint2, referenceScale)
             }
           }
         }
@@ -850,7 +381,7 @@ export function Analysis() {
         value: standards[distance.name]?.value ?? distance.standardValue ?? 0,
         deviation: standards[distance.name]?.deviation ?? distance.standardDeviation ?? 0
       }
-      const currentValue = distance.value || null
+      const currentValue = distance.value ?? null
       const difference = currentValue !== null ? currentValue - standard.value : null
       
       let status: 'normal' | 'warning' | 'alert' = 'normal'

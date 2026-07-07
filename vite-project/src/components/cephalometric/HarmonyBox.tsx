@@ -3,108 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { X, ChevronUp, ChevronDown, RotateCcw } from 'lucide-react'
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { calculateSpecificAngle } from '@/lib/measurement-calculations'
-
-// Helper function to get a point by name
-const getPoint = (name: string, points: any[]) => 
-  points.find(p => p.name === name && p.x >= 0 && p.y >= 0)
-
-// Calculate current measurement values for Harmony Box columns
-const calculateCurrentMeasurement = (measurementName: string, points: any[]): number | null => {
-  try {
-    switch (measurementName) {
-      case 'SNA': {
-        const s = getPoint('S', points), n = getPoint('N', points), a = getPoint('A', points)
-        if (s && n && a) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(a.y - n.y, a.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'SNB': {
-        const s = getPoint('S', points), n = getPoint('N', points), b = getPoint('B', points)
-        if (s && n && b) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(b.y - n.y, b.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'NL-NSL': {
-        const spa = getPoint('Spa', points), spp = getPoint('Spp', points), n = getPoint('N', points), s = getPoint('S', points)
-        if (spa && spp && n && s) {
-          const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-          const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-          const dotProduct = nl_vector.x * nsl_vector.x + nl_vector.y * nsl_vector.y
-          const magnitude1 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-          const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'NSBa': {
-        const n = getPoint('N', points), s = getPoint('S', points), ba = getPoint('Ba', points)
-        if (n && s && ba) {
-          const angle1 = Math.atan2(n.y - s.y, n.x - s.x)
-          const angle2 = Math.atan2(ba.y - s.y, ba.x - s.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'ML-NSL': {
-        const me = getPoint('Me', points), t2 = getPoint('T2', points), n = getPoint('N', points), s = getPoint('S', points)
-        if (me && t2 && n && s) {
-          const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-          const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-          const dotProduct = ml_vector.x * nsl_vector.x + ml_vector.y * nsl_vector.y
-          const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-          const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'ML-NL': {
-        const me = getPoint('Me', points), t2 = getPoint('T2', points), spa = getPoint('Spa', points), spp = getPoint('Spp', points)
-        if (me && t2 && spa && spp) {
-          const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-          const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-          const dotProduct = ml_vector.x * nl_vector.x + ml_vector.y * nl_vector.y
-          const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-          const magnitude2 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-    }
-  } catch (error) {
-    console.error('Error calculating measurement:', error)
-  }
-  return null
-}
+import { harmonyBoxData } from '@/lib/harmony-data'
 
 // Find the position of a value in a column
 const findValuePosition = (value: number, columnValues: any[]): number => {
@@ -130,34 +29,6 @@ const findValuePosition = (value: number, columnValues: any[]): number => {
   const gapSize = 100 / totalGaps
   return gapSize * (closestIndex + 1)
 }
-
-// Define the harmony box data structure
-const harmonyBoxData = [
-  {
-    title: 'SNA',
-    values: [62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]
-  },
-  {
-    title: 'NL-NSL',
-    values: [' ', 14, ' ', 13, ' ', 12, ' ', 11, ' ', 10, ' ', 9, ' ', 8, ' ', 7, ' ', 6, ' ', 5, ' ', 4, ' ', 3, ' ', 2, ' ', 1, ' ', 0]
-  },
-  {
-    title: 'NSBa',
-    values: [141, 140, 139, 138, 137, 136, 135, 134, 133, 132, 131, 130, 129, 128, 127, 126, 125, 124, 123, 122, 121, ' ']
-  },
-  {
-    title: 'ML-NSL',
-    values: [43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13]
-  },
-  {
-    title: 'SNB',
-    values: [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98]
-  },
-  {
-    title: 'ML-NL',
-    values: [28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12]
-  }
-]
 
 export function HarmonyBox() {
   const { 
@@ -215,7 +86,6 @@ export function HarmonyBox() {
                 variant="outline"
                 size="icon"
                 onClick={() => {
-                  console.log('Harmony Box close button clicked')
                   setShowHarmonyBox(false)
                 }}
                 className="border-gray-600 bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white hover:border-gray-500"
@@ -239,12 +109,6 @@ export function HarmonyBox() {
                   const sPoint = currentPoints.find(p => p.name === 'S')
                   const nPoint = currentPoints.find(p => p.name === 'N')
                   const aPoint = currentPoints.find(p => p.name === 'A')
-                  console.log('🎨 HarmonyBox Point coordinates:', {
-                    S: sPoint ? { x: sPoint.x, y: sPoint.y, valid: sPoint.x >= 0 && sPoint.y >= 0 } : 'NOT FOUND',
-                    N: nPoint ? { x: nPoint.x, y: nPoint.y, valid: nPoint.x >= 0 && nPoint.y >= 0 } : 'NOT FOUND', 
-                    A: aPoint ? { x: aPoint.x, y: aPoint.y, valid: aPoint.x >= 0 && aPoint.y >= 0 } : 'NOT FOUND',
-                    calculatedSNA: currentSNAMeasurement
-                  })
                   const totalGaps = snaColumn.values.length + 1
                   const gapSize = 100 / totalGaps
                   
@@ -254,13 +118,6 @@ export function HarmonyBox() {
                     const snaPosition = findValuePosition(currentSNAMeasurement, snaColumn.values)
                     const oneAndHalfUnitsUp = 1.5 * gapSize // 1.5 vertical units upward
                     orangeLinePosition = snaPosition - oneAndHalfUnitsUp
-                    console.log('🎨 HarmonyBox Orange Line [MAIN CALC]:', {
-                      snaValue: currentSNAMeasurement,
-                      snaPosition: snaPosition.toFixed(2),
-                      oneAndHalfUnitsUp: oneAndHalfUnitsUp.toFixed(2),
-                      finalPosition: orangeLinePosition.toFixed(2),
-                      offset: harmonyBoxOrangeLineOffset
-                    })
                   } else {
                     // Fallback to default position between 81 and 82
                     const index81 = snaColumn.values.indexOf(81) // index 19
@@ -270,7 +127,6 @@ export function HarmonyBox() {
                     } else {
                       orangeLinePosition = 50 // Default middle position
                     }
-                    console.log('🎨 HarmonyBox Using fallback position:', orangeLinePosition)
                   }
                   
                   // Apply manual offset
@@ -372,10 +228,6 @@ export function HarmonyBox() {
               const currentMeasurement = calculateSpecificAngle(column.title, currentPoints)
               
               if (column.title === 'SNA') {
-                console.log('🎨 HarmonyBox Column Rendering [SECOND SNA CALC]:', {
-                  columnTitle: column.title,
-                  measurement: currentMeasurement
-                })
               }
               
               return (

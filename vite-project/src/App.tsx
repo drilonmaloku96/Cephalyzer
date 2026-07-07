@@ -1,27 +1,26 @@
 import { useEffect } from "react"
 import { CephalometricAnalyzer } from "@/components/cephalometric/CephalometricAnalyzer"
 import { Tutorial } from "@/components/Tutorial"
-import { AuthGate } from "@/components/AuthGate"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Toaster } from "@/components/ui/sonner"
 import { initAnalytics } from "@/lib/analytics"
 import { Analytics } from "@vercel/analytics/react"
+import { isPublicWeb } from "@/lib/embed"
 
 function App() {
+  const publicWeb = isPublicWeb()
+
   useEffect(() => {
-    initAnalytics()
-  }, [])
+    if (publicWeb) initAnalytics()
+  }, [publicWeb])
 
   return (
     <ErrorBoundary>
-      <AuthGate>
-        {/* First-run tutorial */}
-        <Tutorial />
+      {publicWeb && <Tutorial />}
 
-        <CephalometricAnalyzer />
-        <Toaster />
-        <Analytics />
-      </AuthGate>
+      <CephalometricAnalyzer />
+      <Toaster />
+      {publicWeb && <Analytics />}
     </ErrorBoundary>
   )
 }

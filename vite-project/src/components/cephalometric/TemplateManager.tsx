@@ -328,12 +328,12 @@ export function TemplateManager() {
         {/* Save Template Section - Only shows when current config doesn't match any template */}
         {currentMatchingTemplateId === null && (
         <div className="space-y-3 p-4 border border-green-500 bg-green-500/10 shadow-lg shadow-green-500/20 rounded-lg transition-all duration-200">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Label className="text-sm font-medium text-green-200">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Label className="text-sm font-medium text-green-200 whitespace-nowrap">
                 Save Current Configuration
               </Label>
-              <Badge variant="secondary" className="text-xs bg-green-600/20 text-green-300 border-green-600">
+              <Badge variant="secondary" className="text-xs bg-green-600/20 text-green-300 border-green-600 whitespace-nowrap">
                 Unsaved Changes
               </Badge>
             </div>
@@ -342,7 +342,7 @@ export function TemplateManager() {
               variant="outline"
               onClick={() => setShowSaveForm(!showSaveForm)}
               disabled={!hasConfiguration}
-              className="border-green-500 bg-green-600/10 text-green-300 hover:bg-green-600/20 hover:text-green-200 hover:border-green-400"
+              className="flex-shrink-0 border-green-500 bg-green-600/10 text-green-300 hover:bg-green-600/20 hover:text-green-200 hover:border-green-400"
             >
               <Save className="h-4 w-4 mr-2" />
               Save Template
@@ -401,9 +401,9 @@ export function TemplateManager() {
 
         {/* Import Template Section */}
         <div className="space-y-3 p-4 border border-gray-600 rounded-lg bg-gray-800/50">
-          <div className="flex items-center justify-between">
-            <Label className="text-sm font-medium text-white">Import Template</Label>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Label className="text-sm font-medium text-white flex-1 min-w-0">Import Template</Label>
+            <div className="flex items-center gap-2 flex-shrink-0">
               <input
                 type="file"
                 accept=".json,.ceph"
@@ -429,8 +429,8 @@ export function TemplateManager() {
 
         {/* Start Template from Scratch Section */}
         <div className="space-y-3 p-4 border border-orange-600 rounded-lg bg-orange-600/10">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="flex-1 min-w-0">
               <Label className="text-sm font-medium text-orange-300">Start from Scratch</Label>
               <p className="text-xs text-orange-200">
                 Create a completely empty template with only IP1 and IP2 points
@@ -441,7 +441,7 @@ export function TemplateManager() {
               variant="outline"
               onClick={handleStartFromScratch}
               disabled={!currentImage}
-              className="border-orange-500 bg-orange-600/20 text-orange-300 hover:bg-orange-600/30 hover:text-orange-200 hover:border-orange-400"
+              className="flex-shrink-0 border-orange-500 bg-orange-600/20 text-orange-300 hover:bg-orange-600/30 hover:text-orange-200 hover:border-orange-400"
             >
               <Zap className="h-4 w-4 mr-2" />
               Start Fresh
@@ -452,8 +452,8 @@ export function TemplateManager() {
         {/* Reset to Default Section */}
         {hasChangesFromDefault() && (
           <div className="space-y-3 p-4 border border-yellow-600 rounded-lg bg-yellow-600/10">
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="flex-1 min-w-0">
                 <Label className="text-sm font-medium text-yellow-300">Settings Modified</Label>
                 <p className="text-xs text-yellow-200">
                   Your measurement standards or descriptions differ from the default cephalometric analysis template.
@@ -463,7 +463,7 @@ export function TemplateManager() {
                 size="sm"
                 variant="outline"
                 onClick={resetToDefault}
-                className="border-yellow-500 bg-yellow-600/20 text-yellow-300 hover:bg-yellow-600/30 hover:text-yellow-200 hover:border-yellow-400"
+                className="flex-shrink-0 border-yellow-500 bg-yellow-600/20 text-yellow-300 hover:bg-yellow-600/30 hover:text-yellow-200 hover:border-yellow-400"
               >
                 <RefreshCw className="h-4 w-4 mr-2" />
                 Reset to Default
@@ -496,9 +496,9 @@ export function TemplateManager() {
                       : "border-gray-600 bg-gray-800/30"
                   }`}
                 >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
                         <span className={`text-sm font-medium ${
                           isActive ? "text-green-200" : "text-white"
                         }`}>{template.name}</span>
@@ -526,7 +526,7 @@ export function TemplateManager() {
                         <span>{template.angles.length} angles</span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 ml-2">
+                    <div className="flex items-center gap-2 flex-shrink-0">
                       <Button
                         size="sm"
                         variant="outline"

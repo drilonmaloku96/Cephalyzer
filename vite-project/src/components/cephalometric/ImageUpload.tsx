@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +10,8 @@ import { toast } from 'sonner'
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { CephalometricImage } from '@/types/cephalometric'
 import { convertTiffToPng, isTiffFile } from '@/lib/tiff-converter'
+import { safeValidateCephFile } from '@/lib/ceph-validation'
+import { isEmbedded } from '@/lib/embed'
 import { trackImageUpload } from '@/lib/analytics'
 import { FILE_SIZE_LIMITS, ERROR_MESSAGES, FILE_SIGNATURES } from '@/lib/constants'
 
@@ -121,7 +123,71 @@ export function ImageUpload() {
   const [patientNameInput, setPatientNameInput] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
   const [conversionProgress, setConversionProgress] = useState(0)
-  const { currentImage, setCurrentImage, addImage, getDefaultUploadPath, setPatientName, patientName } = useCephalometricStore()
+  const { currentImage, setCurrentImage, addImage, getDefaultUploadPath, setPatientName, patientName, loadCephFile } = useCephalometricStore()
+
+  // Stable refs so the once-registered parent-message listener always calls the
+  // latest handlers without re-subscribing (the effect below runs once, [])
+  const processFileRef = useRef<((file: File, originalPath?: string) => Promise<void>) | null>(null)
+  const setPatientNameRef = useRef(setPatientName)
+  const loadCephFileRef = useRef(loadCephFile)
+  setPatientNameRef.current = setPatientName
+  loadCephFileRef.current = loadCephFile
+
+  // Bridge: DentVault (parent window) pushes images and saved analyses into the iframe
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      const data = event.data
+      if (!data || typeof data !== 'object') return
+
+      if (data.type === 'LOAD_IMAGE') {
+        try {
+          if (data.patientName) setPatientNameRef.current(data.patientName)
+          const name = data.name || 'cephalometric-image'
+          let file: File
+          if (typeof data.url === 'string' && data.url.startsWith('data:')) {
+            // Decode data: URLs directly — WKWebView's fetch() chokes on them
+            const commaIdx = data.url.indexOf(',')
+            const mime = data.url.slice(5, commaIdx).split(';')[0] || 'application/octet-stream'
+            const binary = atob(data.url.slice(commaIdx + 1))
+            const bytes = new Uint8Array(binary.length)
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+            file = new File([bytes], name, { type: mime })
+          } else {
+            const response = await fetch(data.url)
+            const blob = await response.blob()
+            file = new File([blob], name, { type: blob.type })
+          }
+          await processFileRef.current?.(file)
+        } catch (error) {
+          console.error('Failed to load image from parent:', error)
+          toast.error('Failed to load the image from the vault')
+        }
+      } else if (data.type === 'LOAD_CEPH') {
+        try {
+          if (data.patientName) setPatientNameRef.current(data.patientName)
+          const parsed = JSON.parse(data.content)
+          const validation = safeValidateCephFile(parsed)
+          if (!validation.success || !validation.data) {
+            toast.error(validation.error || 'Invalid .ceph file', {
+              description: validation.details?.join('\n')
+            })
+            return
+          }
+          await loadCephFileRef.current(validation.data)
+        } catch (error) {
+          console.error('Failed to load .ceph from parent:', error)
+          toast.error('Failed to load the analysis from the vault')
+        }
+      }
+    }
+
+    window.addEventListener('message', handleMessage)
+    // Tell the parent the bridge is listening — it must not post LOAD_* before this
+    if (isEmbedded()) {
+      window.parent.postMessage({ type: 'CEPH_READY' }, '*')
+    }
+    return () => window.removeEventListener('message', handleMessage)
+  }, [])
 
   // Extracted file processing logic to be reused
   const processFile = useCallback(async (file: File, originalPath?: string) => {
@@ -327,6 +393,9 @@ export function ImageUpload() {
       setIsProcessing(false)
     }
   }, [addImage, setCurrentImage, currentImage])
+
+  // Keep the parent-message listener pointed at the latest processFile
+  processFileRef.current = processFile
 
   const handlePatientNameSubmit = useCallback(async () => {
     if (pendingFile) {

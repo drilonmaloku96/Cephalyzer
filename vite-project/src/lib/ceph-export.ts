@@ -301,16 +301,16 @@ interface CephExportData {
   }
 }
 
-export async function exportToCeph(fileName: string) {
-  console.log('🚀 Starting .ceph export...', { fileName })
-
-  try {
+/**
+ * Builds the complete .ceph JSON payload (steps 1–6 shared by every save target:
+ * Electron file write, browser download, and DentVault vault save).
+ */
+async function buildCephJson(fileName: string): Promise<string> {
     // Step 1: Get state and validate
     console.log('📦 Step 1/6: Gathering state data...')
     const state = useCephalometricStore.getState()
     const {
       currentImage,
-      currentImagePath,
       points,
       lines,
       angles,
@@ -528,6 +528,16 @@ export async function exportToCeph(fileName: string) {
       throw error
     }
 
+    return jsonString
+}
+
+export async function exportToCeph(fileName: string) {
+  console.log('🚀 Starting .ceph export...', { fileName })
+
+  try {
+    const jsonString = await buildCephJson(fileName)
+    const { currentImagePath } = useCephalometricStore.getState()
+
     // Export to the same directory as the image if we're in Electron and have the image path
     if (window.electronAPI?.isElectron && currentImagePath) {
       try {
@@ -597,6 +607,54 @@ export async function exportToCeph(fileName: string) {
     })
 
     // Re-throw to allow caller to handle if needed
+    throw error
+  }
+}
+
+/**
+ * Embedded (DentVault iframe) save: builds the same .ceph payload as exportToCeph,
+ * posts it to the parent window via the bridge protocol and waits for the vault
+ * to confirm the write (SAVE_CEPH → SAVE_CEPH_RESULT, 15 s timeout).
+ */
+export async function saveCephToParent(fileName: string): Promise<void> {
+  const cleanName = fileName.endsWith('.ceph') ? fileName.slice(0, -5) : fileName
+  const toastId = toast.loading('Saving analysis to vault...')
+
+  try {
+    const jsonString = await buildCephJson(cleanName)
+
+    const result = await new Promise<{ success: boolean; path?: string; error?: string }>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        window.removeEventListener('message', handleResult)
+        reject(new Error('Timed out waiting for the vault to confirm the save'))
+      }, 15000)
+
+      function handleResult(event: MessageEvent) {
+        if (event.data?.type === 'SAVE_CEPH_RESULT') {
+          clearTimeout(timeout)
+          window.removeEventListener('message', handleResult)
+          resolve(event.data)
+        }
+      }
+
+      window.addEventListener('message', handleResult)
+      window.parent.postMessage(
+        { type: 'SAVE_CEPH', content: jsonString, filename: `${cleanName}.ceph` },
+        '*'
+      )
+    })
+
+    if (!result.success) {
+      throw new Error(result.error || 'The vault reported a save failure')
+    }
+
+    toast.success('Analysis saved to vault', {
+      id: toastId,
+      description: result.path || `${cleanName}.ceph`
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    toast.error('Failed to save analysis to vault', { id: toastId, description: message })
     throw error
   }
 }

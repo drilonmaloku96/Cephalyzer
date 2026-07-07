@@ -170,28 +170,8 @@ export const createCalculationsSlice: StateCreator<
 
   getPointsForCurrentImage: () => {
     const state = get()
-    if (!state.currentImage) {
-      console.log('getPointsForCurrentImage: No current image')
-      return []
-    }
-
-    const filteredPoints = state.points.filter(
-      (p) => p.imageId === state.currentImage?.id
-    )
-    console.log('getPointsForCurrentImage: Current image ID:', state.currentImage?.id)
-    console.log('getPointsForCurrentImage: Total points:', state.points.length)
-    console.log('getPointsForCurrentImage: Filtered points:', filteredPoints.length)
-
-    if (state.points.length > 0 && filteredPoints.length === 0) {
-      console.log('getPointsForCurrentImage: Point imageIds vs current image ID:')
-      state.points.slice(0, 3).forEach((p, i) => {
-        console.log(
-          `  Point ${i}: imageId=${p.imageId}, currentImageId=${state.currentImage?.id}`
-        )
-      })
-    }
-
-    return filteredPoints
+    if (!state.currentImage) return []
+    return state.points.filter((p) => p.imageId === state.currentImage?.id)
   },
 
   calculatePixelDistance: (pointId1, pointId2) => {
@@ -250,11 +230,7 @@ export const createCalculationsSlice: StateCreator<
 
   recalculateIntersectionPoints: () => {
     try {
-      console.log('Recalculating intersection points...')
       const state = get()
-
-      const intersectionPoints = state.points.filter((p) => p.type === 'intersection')
-      console.log('Found', intersectionPoints.length, 'intersection points to recalculate')
 
       set({
         points: state.points.map((point) => {
@@ -308,8 +284,6 @@ export const createCalculationsSlice: StateCreator<
           }
         })
       })
-
-      console.log('Finished recalculating intersection points')
     } catch (error) {
       console.error('Error recalculating intersection points:', error)
     }

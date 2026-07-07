@@ -1,135 +1,6 @@
 import { useCephalometricStore } from '@/stores/cephalometric'
-import { calculateCephalometricAngle } from './pdf-measurements'
-
-// Harmony Box data structure (copied from HarmonyBox component)
-const harmonyBoxData = [
-  {
-    title: 'SNA',
-    values: [62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]
-  },
-  {
-    title: 'NL-NSL',
-    values: [' ', 14, ' ', 13, ' ', 12, ' ', 11, ' ', 10, ' ', 9, ' ', 8, ' ', 7, ' ', 6, ' ', 5, ' ', 4, ' ', 3, ' ', 2, ' ', 1, ' ', 0]
-  },
-  {
-    title: 'NSBa',
-    values: [141, 140, 139, 138, 137, 136, 135, 134, 133, 132, 131, 130, 129, 128, 127, 126, 125, 124, 123, 122, 121, ' ']
-  },
-  {
-    title: 'ML-NSL',
-    values: [43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13]
-  },
-  {
-    title: 'SNB',
-    values: [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98]
-  },
-  {
-    title: 'ML-NL',
-    values: [28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12]
-  }
-]
-
-// Helper function to get a point by name (for Harmony Box measurements)
-const getPointForHarmony = (name: string, points: any[]) => 
-  points.find(p => p.name === name && p.x >= 0 && p.y >= 0)
-
-// Calculate current measurement values for Harmony Box columns (copied from HarmonyBox component)
-const calculateCurrentMeasurementForHarmony = (measurementName: string, points: any[]): number | null => {
-  try {
-    switch (measurementName) {
-      case 'SNA': {
-        const s = getPointForHarmony('S', points), n = getPointForHarmony('N', points), a = getPointForHarmony('A', points)
-        if (s && n && a) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(a.y - n.y, a.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'SNB': {
-        const s = getPointForHarmony('S', points), n = getPointForHarmony('N', points), b = getPointForHarmony('B', points)
-        if (s && n && b) {
-          const angle1 = Math.atan2(s.y - n.y, s.x - n.x)
-          const angle2 = Math.atan2(b.y - n.y, b.x - n.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'NL-NSL': {
-        const spa = getPointForHarmony('Spa', points), spp = getPointForHarmony('Spp', points), n = getPointForHarmony('N', points), s = getPointForHarmony('S', points)
-        if (spa && spp && n && s) {
-          const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-          const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-          const dotProduct = nl_vector.x * nsl_vector.x + nl_vector.y * nsl_vector.y
-          const magnitude1 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-          const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'NSBa': {
-        const n = getPointForHarmony('N', points), s = getPointForHarmony('S', points), ba = getPointForHarmony('Ba', points)
-        if (n && s && ba) {
-          const angle1 = Math.atan2(n.y - s.y, n.x - s.x)
-          const angle2 = Math.atan2(ba.y - s.y, ba.x - s.x)
-          let result = Math.abs(angle2 - angle1) * (180 / Math.PI)
-          if (result > 180) result = 360 - result
-          return Math.round(result * 10) / 10
-        }
-        break
-      }
-      case 'ML-NSL': {
-        const me = getPointForHarmony('Me', points), t2 = getPointForHarmony('T2', points), n = getPointForHarmony('N', points), s = getPointForHarmony('S', points)
-        if (me && t2 && n && s) {
-          const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-          const nsl_vector = { x: s.x - n.x, y: s.y - n.y }
-          const dotProduct = ml_vector.x * nsl_vector.x + ml_vector.y * nsl_vector.y
-          const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-          const magnitude2 = Math.sqrt(nsl_vector.x * nsl_vector.x + nsl_vector.y * nsl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-      case 'ML-NL': {
-        const me = getPointForHarmony('Me', points), t2 = getPointForHarmony('T2', points), spa = getPointForHarmony('Spa', points), spp = getPointForHarmony('Spp', points)
-        if (me && t2 && spa && spp) {
-          const ml_vector = { x: me.x - t2.x, y: me.y - t2.y }
-          const nl_vector = { x: spp.x - spa.x, y: spp.y - spa.y }
-          const dotProduct = ml_vector.x * nl_vector.x + ml_vector.y * nl_vector.y
-          const magnitude1 = Math.sqrt(ml_vector.x * ml_vector.x + ml_vector.y * ml_vector.y)
-          const magnitude2 = Math.sqrt(nl_vector.x * nl_vector.x + nl_vector.y * nl_vector.y)
-          if (magnitude1 > 0 && magnitude2 > 0) {
-            const cosAngle = dotProduct / (magnitude1 * magnitude2)
-            const clampedCos = Math.max(-1, Math.min(1, cosAngle))
-            let result = Math.acos(clampedCos) * (180 / Math.PI)
-            if (result > 90) result = 180 - result
-            return Math.round(result * 10) / 10
-          }
-        }
-        break
-      }
-    }
-  } catch (error) {
-    console.error('Error calculating measurement:', error)
-  }
-  return null
-}
+import { calculateCephalometricAngle } from './measurement-calculations'
+import { harmonyBoxData } from './harmony-data'
 
 // Find the position of a value in a column (EXACT copy from HarmonyBox component)
 const findValuePositionForHarmony = (value: number, columnValues: any[]): number => {
@@ -159,7 +30,6 @@ const findValuePositionForHarmony = (value: number, columnValues: any[]): number
 // Create Harmony Box canvas for PDF export by manually recreating it
 export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
   return new Promise((resolve) => {
-    console.log('🎨 Creating manual HarmonyBox canvas for PDF...')
     
     const state = useCephalometricStore.getState()
     const { getPointsForCurrentImage, harmonyBoxOrangeLineOffset } = state
@@ -206,11 +76,9 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
       if (hasRequiredPoints) {
         // Always calculate fresh like HarmonyBox does - don't use stored values
         currentSNAMeasurement = calculateCephalometricAngle('SNA', currentPoints)
-        console.log('📊 PDF Fresh SNA calculation for orange line:', currentSNAMeasurement)
         
         // Debug if calculation returns 0
         if (currentSNAMeasurement === 0) {
-          console.log('⚠️ SNA calculation returned 0! Debugging...')
           const sPoint = currentPoints.find(p => p.name === 'S')
           const nPoint = currentPoints.find(p => p.name === 'N')
           const aPoint = currentPoints.find(p => p.name === 'A')
@@ -223,15 +91,6 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
             if (result > 180) result = 360 - result
             const manualResult = Math.round(result * 10) / 10
             
-            console.log('⚠️ Manual SNA calculation debug:', {
-              S: { x: sPoint.x, y: sPoint.y },
-              N: { x: nPoint.x, y: nPoint.y },
-              A: { x: aPoint.x, y: aPoint.y },
-              angle1: angle1 * (180 / Math.PI),
-              angle2: angle2 * (180 / Math.PI),
-              rawResult: result,
-              manualResult: manualResult
-            })
           }
         }
         
@@ -239,43 +98,19 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
         const sPoint = currentPoints.find(p => p.name === 'S')
         const nPoint = currentPoints.find(p => p.name === 'N')
         const aPoint = currentPoints.find(p => p.name === 'A')
-        console.log('📊 Point coordinates for SNA calculation:', {
-          S: sPoint ? { x: sPoint.x, y: sPoint.y, valid: sPoint.x >= 0 && sPoint.y >= 0 } : 'NOT FOUND',
-          N: nPoint ? { x: nPoint.x, y: nPoint.y, valid: nPoint.x >= 0 && nPoint.y >= 0 } : 'NOT FOUND', 
-          A: aPoint ? { x: aPoint.x, y: aPoint.y, valid: aPoint.x >= 0 && aPoint.y >= 0 } : 'NOT FOUND'
-        })
       } else {
-        console.log('📊 Missing required points (S, N, A) for SNA calculation')
         currentSNAMeasurement = null
       }
       
       const totalGaps = snaColumn.values.length + 1
       const gapSize = 100 / totalGaps
       
-      console.log('📊 PDF Calculation Summary [FIRST CHECK]:', {
-        hasRequiredPoints,
-        currentSNAMeasurement,
-        harmonyBoxOrangeLineOffset,
-        gapSize: gapSize.toFixed(2),
-        totalGaps,
-        pointsFound: {
-          S: currentPoints.find(p => p.name === 'S'),
-          N: currentPoints.find(p => p.name === 'N'), 
-          A: currentPoints.find(p => p.name === 'A')
-        }
-      })
       
       if (currentSNAMeasurement !== null) {
         // Auto-align with current SNA measurement, but position 1.5 units upward
         const snaPosition = findValuePositionForHarmony(currentSNAMeasurement, snaColumn.values)
         const oneAndHalfUnitsUp = 1.5 * gapSize // 1.5 vertical units upward
         orangeLinePosition = snaPosition - oneAndHalfUnitsUp
-        console.log('📊 PDF Auto-aligned position [VALID SNA]:', {
-          snaValue: currentSNAMeasurement,
-          snaPosition: snaPosition.toFixed(2),
-          oneAndHalfUnitsUp: oneAndHalfUnitsUp.toFixed(2),
-          finalPosition: orangeLinePosition.toFixed(2)
-        })
       } else {
         // Fallback to default position between 81 and 82 (exact same logic)
         const index81 = snaColumn.values.indexOf(81) // index 19
@@ -285,7 +120,6 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
         } else {
           orangeLinePosition = 50 // Default middle position
         }
-        console.log('📊 PDF Using fallback position [NULL SNA]:', orangeLinePosition)
       }
       
       // Apply manual offset (EXACTLY as in HarmonyBox component)
@@ -296,27 +130,10 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
       const additionalPDFOffset = -2.0 * gapSize // 2.0 units upward (negative = up)
       orangeLinePosition += additionalPDFOffset
       
-      console.log('📊 PDF Final Position:', { 
-        snaValue: currentSNAMeasurement,
-        beforeUserOffset: beforeOffset.toFixed(2), 
-        userOffset: harmonyBoxOrangeLineOffset,
-        afterUserOffset: (beforeOffset + harmonyBoxOrangeLineOffset).toFixed(2),
-        additionalPDFOffset: additionalPDFOffset.toFixed(2),
-        final: orangeLinePosition.toFixed(2),
-        isValidSNA: currentSNAMeasurement !== null && currentSNAMeasurement !== 0
-      })
     }
     
     const actualOrangeLineY = topMargin + (orangeLinePosition / 100) * columnHeight
     
-    console.log('📊 PDF Orange Line Drawing:', {
-      orangeLinePosition: orangeLinePosition.toFixed(2),
-      actualOrangeLineY: actualOrangeLineY.toFixed(2),
-      topMargin,
-      columnHeight,
-      canvasHeight: canvas.height,
-      timestamp: new Date().toLocaleTimeString()
-    })
     
     // Draw green polygon (same logic as HarmonyBox component)
     if (snaColumn) {
@@ -371,13 +188,6 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
       const currentMeasurement = calculateCephalometricAngle(column.title, currentPoints)
       
       if (column.title === 'SNA') {
-        console.log('📊 PDF Column Rendering [CURRENT SNA VALUES]:', {
-          orangeLineUsed: currentSNAMeasurement,
-          blueBoxUsed: currentMeasurement,
-          areSame: currentSNAMeasurement === currentMeasurement,
-          orangeLinePosition: orangeLinePosition.toFixed(2),
-          bothNonZero: currentSNAMeasurement !== 0 && currentMeasurement !== 0
-        })
       }
       
       // Draw column header
@@ -405,14 +215,6 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
           const squareY = topMargin + (valuePosition / 100) * columnHeight
           
           if (column.title === 'SNA') {
-            console.log('📊 Blue Box Position Calculation:', {
-              measurement: currentMeasurement,
-              valuePosition: valuePosition.toFixed(2),
-              squareY: squareY.toFixed(2),
-              orangeLineY: actualOrangeLineY.toFixed(2),
-              positionsMatch: Math.abs(squareY - actualOrangeLineY) < 1,
-              pixelDifference: (squareY - actualOrangeLineY).toFixed(2)
-            })
           }
           const squareWidth = 15  // Halved from 30 to 15
           const squareHeight = 9   // Halved from 18 to 9
@@ -484,7 +286,6 @@ export function createHarmonyBoxCanvas(): Promise<HTMLCanvasElement | null> {
       }
     })
     
-    console.log('✅ Manual HarmonyBox canvas created successfully')
     resolve(canvas)
   })
 }

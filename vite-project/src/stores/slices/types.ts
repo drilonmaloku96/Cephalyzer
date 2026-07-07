@@ -82,6 +82,7 @@ export interface PointsActions {
   togglePointsVisibility: () => void
   toggleSoftTissueVisibility: () => void
   undoLastPoint: () => void
+  reorderPoints: (imageId: string, fromIndex: number, toIndex: number) => void
 }
 
 /**
@@ -169,6 +170,7 @@ export interface UIState {
   showHarmonyBox: boolean
   harmonyBoxOrangeLineOffset: number
   anatomicalOverlayVisible: boolean
+  scrollWheelZoom: boolean
   individualOverlayVisibility: {
     nasalFloor: boolean
     cranialBase: boolean
@@ -189,6 +191,7 @@ export interface UIActions {
   setShowHarmonyBox: (show: boolean) => void
   setHarmonyBoxOrangeLineOffset: (offset: number) => void
   toggleAnatomicalOverlay: () => void
+  toggleScrollWheelZoom: () => void
   setIndividualOverlayVisibility: (
     overlay: keyof UIState['individualOverlayVisibility'],
     visible: boolean

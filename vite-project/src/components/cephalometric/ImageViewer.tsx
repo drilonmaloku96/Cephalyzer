@@ -10,7 +10,8 @@ import {
   Eye,
   EyeOff,
   User,
-  Layers
+  Layers,
+  MousePointer2
 } from 'lucide-react'
 import { useCephalometricStore } from '@/stores/cephalometric'
 
@@ -26,6 +27,8 @@ export function ImageViewer() {
     toggleSoftTissueVisibility,
     anatomicalOverlayVisible,
     toggleAnatomicalOverlay,
+    scrollWheelZoom,
+    toggleScrollWheelZoom,
     viewport,
     setViewport
   } = useCephalometricStore()
@@ -129,6 +132,24 @@ export function ImageViewer() {
         >
           <RotateCcw className="h-4 w-4 mr-2" />
           Reset View
+        </Button>
+      </div>
+
+      {/* Scroll Wheel Zoom Toggle */}
+      <div className="space-y-2">
+        <Label className="text-sm text-gray-300">Scroll Wheel</Label>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={toggleScrollWheelZoom}
+          className={`w-full border-gray-500 hover:border-gray-400 ${
+            scrollWheelZoom
+              ? 'bg-blue-900/40 text-blue-300 border-blue-600/60 hover:bg-blue-900/60'
+              : 'bg-gray-800 text-gray-400 hover:bg-gray-600 hover:text-white'
+          }`}
+        >
+          <MousePointer2 className="h-4 w-4 mr-2" />
+          Scroll to Zoom: {scrollWheelZoom ? 'On' : 'Off'}
         </Button>
       </div>
 

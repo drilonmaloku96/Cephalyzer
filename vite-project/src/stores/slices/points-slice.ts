@@ -168,7 +168,10 @@ export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
       selectedPointId: null,
       isPlacingPoint: false,
       isPlacingSequence: false,
-      currentPlacementIndex: 0
+      currentPlacementIndex: 0,
+      // IP1/IP2 were just unplaced — a scale derived from them is stale and
+      // would silently mis-scale any measurement taken before re-placement.
+      referenceScale: null
     })),
 
   setSelectedPoint: (id) => set({ selectedPointId: id }),
@@ -216,5 +219,29 @@ export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
         get().recalculateIntersectionPoints()
       }
     }
+  },
+
+  reorderPoints: (imageId: string, fromIndex: number, toIndex: number) => {
+    set((state) => {
+      // Find the positions of all points belonging to this image in the full array
+      const imagePointIndices = state.points
+        .map((p, i) => ({ p, i }))
+        .filter(({ p }) => p.imageId === imageId)
+        .map(({ i }) => i)
+
+      // Get the ordered subset and perform the move
+      const imagePoints = imagePointIndices.map((i) => state.points[i])
+      const reordered = [...imagePoints]
+      const [moved] = reordered.splice(fromIndex, 1)
+      reordered.splice(toIndex, 0, moved)
+
+      // Write reordered points back into the same slots in the full array
+      const newPoints = [...state.points]
+      imagePointIndices.forEach((originalIndex, slot) => {
+        newPoints[originalIndex] = reordered[slot]
+      })
+
+      return { points: newPoints }
+    })
   }
 })

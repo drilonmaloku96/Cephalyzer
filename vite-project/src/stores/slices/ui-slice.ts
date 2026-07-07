@@ -15,6 +15,7 @@ export const createUISlice: StateCreator<UIState & UIActions> = (set, get) => ({
   showHarmonyBox: false,
   harmonyBoxOrangeLineOffset: 0,
   anatomicalOverlayVisible: false,
+  scrollWheelZoom: localStorage.getItem('cephalyzer_scroll_wheel_zoom') !== 'false',
   individualOverlayVisibility: {
     nasalFloor: true,
     cranialBase: true,
@@ -85,6 +86,13 @@ export const createUISlice: StateCreator<UIState & UIActions> = (set, get) => ({
     set((state) => ({
       anatomicalOverlayVisible: !state.anatomicalOverlayVisible
     })),
+
+  toggleScrollWheelZoom: () =>
+    set((state) => {
+      const next = !state.scrollWheelZoom
+      localStorage.setItem('cephalyzer_scroll_wheel_zoom', String(next))
+      return { scrollWheelZoom: next }
+    }),
 
   setIndividualOverlayVisibility: (overlay, visible) =>
     set((state) => ({

@@ -5,6 +5,7 @@ import { createExportCanvas } from './pdf-export-canvas'
 import { createHarmonyBoxCanvas } from './pdf-harmony-box'
 import { getMeasurementsData } from './pdf-measurements'
 import { PDF_CONSTANTS } from './constants'
+import { isEmbedded } from './embed'
 
 /**
  * Main PDF Export Function
@@ -473,8 +474,45 @@ export async function exportToPDF(fileName: string, includeHarmonyBox: boolean =
     console.log(`✅ PDF generated successfully with ${pdfPageCount} page(s)`)
 
     // ============================================================
-    // SECTION 11: Export to File (Electron or Browser)
+    // SECTION 11: Export to File (Embedded, Electron or Browser)
     // ============================================================
+
+    // If we're embedded in DentVault, route the PDF to the parent via the bridge
+    if (isEmbedded()) {
+      const pdfDataUri = pdf.output('datauristring')
+      const base64Data = pdfDataUri.split(',')[1]
+
+      const result = await new Promise<{ success: boolean; path?: string; error?: string }>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          window.removeEventListener('message', handleResult)
+          reject(new Error('Timed out waiting for the vault to confirm the PDF save'))
+        }, 30000)
+
+        function handleResult(event: MessageEvent) {
+          if (event.data?.type === 'SAVE_PDF_RESULT') {
+            clearTimeout(timeout)
+            window.removeEventListener('message', handleResult)
+            resolve(event.data)
+          }
+        }
+
+        window.addEventListener('message', handleResult)
+        window.parent.postMessage(
+          { type: 'SAVE_PDF', base64: base64Data, filename: `${fileName}.pdf` },
+          '*'
+        )
+      })
+
+      if (!result.success) {
+        throw new Error(result.error || 'The vault reported a PDF save failure')
+      }
+
+      console.log('✅ PDF saved to vault:', result.path)
+      toast.success('PDF saved to vault', {
+        description: result.path || `${fileName}.pdf`
+      })
+      return
+    }
 
     // If we're in Electron environment, use save dialog and auto-open
     if (window.electronAPI?.isElectron) {

@@ -1,29 +1,12 @@
 import { Template } from '../types/cephalometric'
 
-// Standard cephalometric norms (adult averages)
-const defaultStandards = {
-  // Angular measurements (degrees)
-  'SNA': { value: 82, deviation: 2 },
-  'SNB': { value: 80, deviation: 2 },
-  'ANB': { value: 2, deviation: 2 },
-  'SNPg': { value: 81, deviation: 2 },
-  'NSBa': { value: 130, deviation: 5 },
-  'Gn-Go-Ar': { value: 121, deviation: 7 },
-  'ML-NSL': { value: 32, deviation: 5 },
-  'NL-NSL': { value: 8, deviation: 3 },
-  'ML-NL': { value: 24, deviation: 4 },
-  'H-Winkel': { value: 7, deviation: 4 },
-  'Nasolabialwinkel': { value: 102, deviation: 8 },
-  'Interinzisalwinkel': { value: 131, deviation: 6 },
-  '1er-NA': { value: 22, deviation: 4 },
-  '1er-NB': { value: 25, deviation: 4 },
-  
-  // Linear measurements (mm)
-  'Wits': { value: 0, deviation: 2 },
-  '1er-NA (mm)': { value: 4, deviation: 2 },
-  '1er-NB (mm)': { value: 4, deviation: 2 },
-  'Kinngrübchen-NB (mm)': { value: 4, deviation: 2 }
-}
+import { defaultStandards as engineStandards } from '../lib/measurement-calculations'
+
+// Norms come from the single engine table (lib/measurement-calculations.ts) —
+// never hardcode a second copy here; the previous one drifted (Gn-Go-Ar 121 vs 130).
+const defaultStandards = Object.fromEntries(
+  Object.entries(engineStandards).map(([name, s]) => [name, { value: s.value, deviation: s.deviation }])
+)
 
 export const defaultTemplates: Template[] = [
   {
@@ -130,16 +113,15 @@ export const defaultTemplates: Template[] = [
       { name: 'ML-NSL', description: 'Angle between Mandibular line (T2-Menton) and Nasion-Sella line (Mandibular plane to cranial base)', type: 'line_line', visible: true },
       { name: 'NL-NSL', description: 'Angle between Maxillary line (Spa-Spp) and Nasion-Sella line (Maxillary plane to cranial base)', type: 'line_line', visible: true },
       { name: 'ML-NL', description: 'Angle between Mandibular line (T2-Menton) and Maxillary line (Intermaxillary angle)', type: 'line_line', visible: true },
-      { name: 'H-Winkel', description: 'H-angle measuring facial convexity (Facial plane and H-line)', type: 'line_line', visible: true },
+      { name: 'H-Winkel', description: 'Holdaway H angle: H line (Ls-Pog\') to soft-tissue facial line (N\'-Pog\')', type: 'three_point', visible: true },
       { name: 'Nasolabialwinkel', description: 'Angle between nasal base and upper lip (Nasolabial angle)', type: 'three_point', visible: true },
       { name: 'Interinzisalwinkel', description: 'Angle between upper and lower incisor long axes (Interincisal angle)', type: 'line_line', visible: true },
       { name: '1er-NA', description: 'Angle between upper incisor long axis and Nasion-A point line (Upper incisor inclination)', type: 'line_line', visible: true },
       { name: '1er-NB', description: 'Angle between lower incisor long axis and Nasion-B point line (Lower incisor inclination)', type: 'line_line', visible: true },
       
       // Soft Tissue Angular Measurements
-      { name: 'G\'-Sn-Pog\'', description: 'Facial convexity angle (Soft tissue facial angle)', type: 'three_point', visible: true },
-      { name: 'N\'-Prn-Pog\'', description: 'Nasal prominence angle', type: 'three_point', visible: true },
-      { name: 'Mentolabial Angle', description: 'Angle between lower lip and chin', type: 'three_point', visible: true }
+      { name: 'G\'-Sn-Pog\'', description: 'Angle of facial convexity: 180° minus inner G\'-Sn-Pog\' angle, positive = convex (Legan-Burstone, 12° ± 4°)', type: 'three_point', visible: true },
+      { name: 'Mentolabial Angle', description: 'Mentolabial sulcus angle at Infralabiale between Li and Pog\' (Legan-Burstone, 122° ± 11°)', type: 'three_point', visible: true }
     ]
   }
 ]

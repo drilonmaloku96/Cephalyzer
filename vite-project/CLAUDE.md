@@ -10,7 +10,7 @@ This file provides guidance to Claude Code when working with this React/TypeScri
 - **Main App**: https://cephalyzer.com/app
 - **Platform**: Vercel
 - **Analytics**: Google Analytics G-49RMEYQCTH (active)
-- **Authentication**: Supabase OAuth with Google (configured)
+- **Authentication**: none — no sign-in, open up and go (OAuth/Supabase removed July 2026)
 - **Last Updated**: February 2026
 
 ---
@@ -32,6 +32,34 @@ This file provides guidance to Claude Code when working with this React/TypeScri
 - `/public/cephalyzer-logo.jpg` - Official Cephalyzer logo (580x484px)
 - `../landing-page/` - Next.js 16 marketing site
 
+## Embedded in DentVault (single codebase, three targets)
+
+This one codebase serves **public web** (cephalyzer.com), **Electron desktop**, and an
+**iframe embed inside DentVault** (`/Users/drilon/Coding/DentVault`). There is no fork —
+runtime detection in `src/lib/embed.ts` gates behavior:
+
+- `isEmbedded()` — iframe inside DentVault: Tutorial/Analytics skipped; toolbar
+  shows a vault **Save** flow (`saveCephToParent` in `ceph-export.ts`, PDF via `SAVE_PDF`
+  in `pdf-export-main.ts`) instead of Load/Export/Compare/Clear; `ImageUpload.tsx` listens
+  for `LOAD_IMAGE`/`LOAD_CEPH` postMessages from the parent.
+- `isPublicWeb()` — only context where the Tutorial and analytics apply.
+
+**Bridge protocol** (must stay in sync with DentVault's ceph page — do not rename fields):
+`LOAD_IMAGE`, `LOAD_CEPH` (parent→iframe); `CEPH_READY` (posted when the message listener
+mounts — the parent waits for it before any `LOAD_*`), `SAVE_CEPH`→`SAVE_CEPH_RESULT`
+(15 s timeout), `SAVE_PDF`→`SAVE_PDF_RESULT` (30 s), `NAVIGATE_BACK` (iframe→parent). Details in
+`../SYMBIOSIS_PORT_PLAN.md` and `DentVault/ROADMAP_CEPH_INTEGRATION.md`.
+
+**Updating the embed**: run `npm run sync-ceph` from `DentVault/` — it builds this app with
+`--mode electron` (relative base; **never** plain `npm run build`, whose `/app/` base breaks
+the embed) and copies `dist/` to `DentVault/static/cephalyzer/`. Code features once, here;
+sync to ship them in DentVault.
+
+**Bundle filenames are content-hashed** (`assets/index-[hash].js`) — do not revert to fixed
+names: DentVault's WKWebView cached the stable `assets/index.js` URL and kept executing
+stale bundles after sync-ceph (old bugs appeared to "survive" fixes). DentVault's ceph page
+additionally cache-busts `index.html` with a `?v=` query.
+
 ## Application Overview
 
 **Professional orthodontic X-ray analysis application** with complete cephalometric measurement suite, template system, and clinical reporting.
@@ -49,7 +77,7 @@ This file provides guidance to Claude Code when working with this React/TypeScri
 - **Anatomical Overlays**: 6 SVG-based overlays (nasal floor, cranial base, mandible, molars, incisors)
 - **Multi-Format Support**: PNG, JPG, JPEG, GIF, TIF, TIFF with magic byte validation
 - **Canvas Controls**: Keyboard shortcuts for brightness (B), contrast (C), zoom (Z) drag adjustments
-- **OAuth Gate**: Google authentication required for web version, Electron unrestricted
+- **No sign-in**: the app opens directly in every context (web, Electron, DentVault embed)
 
 ## Architecture
 
@@ -145,7 +173,6 @@ CephalometricAnalyzer (main)
 - **Toast Notifications**: Sonner library for all operations (success, error, warning, loading)
 - **Magic Byte Validation**: Security check for PNG, JPEG, GIF, TIFF file signatures
 - **File Size Limits**: 50MB images, 100MB .ceph, 20MB PDFs, 500KB templates
-- **OAuth Retry Logic**: 3 attempts with exponential backoff (1s, 2s, 4s), 30s timeout
 
 ### Data Safety
 - **Auto-Save**: 30s intervals with stale data protection (24h max), quota handling
@@ -155,10 +182,41 @@ CephalometricAnalyzer (main)
 
 ### Configuration Management
 - **Centralized Constants**: `/src/lib/constants.ts` (300+ lines)
-- **Categories**: PDF dimensions, compression settings, file size limits, auto-save config, canvas parameters, measurement standards, OAuth settings, error messages, file signatures
+- **Categories**: PDF dimensions, compression settings, file size limits, auto-save config, canvas parameters, measurement standards, error messages, file signatures
 - **Benefits**: Single source of truth, easier maintenance, no magic numbers
 
 ## Critical Implementation Notes
+
+### Measurement Engine — single source of truth (MANDATORY)
+
+**All cephalometric math and all norm values live in `/src/lib/measurement-calculations.ts`.**
+Every consumer delegates to it: Analysis panel, `pdf-measurements.ts` (PDF), `ceph-export.ts`
+(.ceph), HarmonyBox screen + PDF (via `calculateCephalometricAngle` / `calculateSpecificAngle`).
+**Never copy a calculation or a norm value into a component** — five drifted copies previously
+produced a wrong H-Winkel formula, a 121-vs-130 gonial-angle norm conflict, and screen/PDF
+rounding mismatches.
+
+Engine rules:
+- **Facing normalisation**: `getFacingSign(points)` (+1 facing right, −1 facing left, from
+  N vs S x-order). Every signed value (Wits, 1er-NA/NB mm, Kinngrübchen-NB) is multiplied by
+  it so facing-left radiographs report the same clinical sign.
+- **Wits** = signed Euclidean distance between OA and OB (both lie ON the occlusal plane) —
+  never the raw Δx (that shrank with plane cant and flipped sign with facing).
+- **H-Winkel** = true Holdaway H angle: inner angle at Pog' between Ls and N' (norm 7±4).
+  The nasolabial angle (Prn-Sn-Ls, norm 102±8) is the separate `Nasolabialwinkel`.
+- **G'-Sn-Pog'** = signed Legan-Burstone convexity (180° − inner angle, + convex, − concave).
+- **Rounding**: 1 decimal everywhere (screen = PDF = .ceph).
+- Distances return **null without a reference scale** — never raw pixels.
+- `?? null`, never `|| null`, for measurement values (0 is a legitimate value, e.g. Wits).
+- Fold conventions are documented on `calculateCephalometricAngle`; custom line-line angles
+  are NOT folded to acute (only standard clinical ones are — see `angles-slice.ts`).
+- Standard-angle values are always computed **fresh** from the engine; the stored
+  `angle.value` is only a fallback (it can be stale).
+- `PROTECTED_LANDMARK_NAMES`: PointManager refuses to rename these — calculations look
+  landmarks up by name, so renaming 'S' would silently kill SNA/SNB/etc.
+- Harmony Box ladder data is shared via `/src/lib/harmony-data.ts` (screen + PDF).
+- `clearAllPoints` also clears `referenceScale` (IP1/IP2 are unplaced, the scale is stale).
+- Numeric regression tests: compile the engine standalone (`npx tsc src/lib/measurement-calculations.ts --outDir <tmp> --module commonjs`) and assert mirror-invariance + constructed-geometry values; the engine file must stay dependency-free so this works.
 
 ### Key Functions by Category
 
@@ -193,12 +251,6 @@ CephalometricAnalyzer (main)
 - `validateFileSize(jsonString, limit)` - Pre-export size validation
 - `estimateJsonSize(jsonString)` - UTF-8 aware calculation
 
-**Authentication**:
-- `signInWithGoogle()` - OAuth with retry/timeout
-- `withRetry(operation, name, maxAttempts)` - Generic retry wrapper
-- `withTimeout(promise, timeout, operation)` - Timeout wrapper
-- `categorizeError(error)` - Network/auth/timeout detection
-
 ### Data Separation Philosophy
 - **Patient Data** (.ceph): Measurements, points, clinical findings (shareable)
 - **Doctor Data** (templates): Standards, descriptions, interpretations (personalized)
@@ -213,6 +265,11 @@ CephalometricAnalyzer (main)
 
 ## Recent Updates (Last 3 Months)
 
+### ✅ Point Drag-and-Drop & Scroll Wheel Zoom (Feb 2026)
+- **Point Reordering**: Drag-and-drop reordering in PointManager using HTML5 DnD — grip handle (GripVertical icon) on each row, visual feedback (opacity + border highlight), `reorderPoints(imageId, fromIndex, toIndex)` store action rewrites the points array in-place preserving other-image points
+- **Scroll Wheel Zoom**: Default enabled; wheel event attached with `passive: false` on the canvas container, uses refs (`viewportRef`, `scrollWheelZoomRef`) to avoid stale closures, step = 0.12 per tick, clamped 0.1–5×
+- **Scroll Wheel Toggle**: Toggle button in left sidebar (ImageViewer.tsx) under "Scroll Wheel" section — blue when on, gray when off; `scrollWheelZoom` / `toggleScrollWheelZoom` in ui-slice
+
 ### ✅ Store Refactoring & Auto-Save (Feb 2026)
 - **Modular Architecture**: Refactored 2352-line store into 14 focused slices (100% type-safe)
 - **Auto-Save System**: 30s intervals, recovery modal, floating status indicator
@@ -224,7 +281,6 @@ CephalometricAnalyzer (main)
 - **Centralized Constants**: 300+ line config file (`/src/lib/constants.ts`)
 - **Enhanced Validation**: Magic byte security, file size limits, compression integrity
 - **Toast System**: Professional feedback for all operations (Sonner library)
-- **OAuth Improvements**: Retry logic, timeout handling, error categorization
 - **Progress Indicators**: Loading states, progress bars, TIFF conversion feedback
 
 ### ✅ Canvas Layout Fixes (Feb 2026)
@@ -257,7 +313,7 @@ CephalometricAnalyzer (main)
 - ✅ Enhanced Comparison Mode (reordered columns, directory detection)
 - ✅ Intelligent Image Compression (50-70% size reduction)
 - ✅ Undo Functionality (Ctrl+Z, 10-point history)
-- ✅ Google OAuth Authentication Gate (web only)
+- ✅ Google OAuth Authentication Gate (web only) — **removed entirely July 2026**
 - ✅ Windows/macOS Cross-Platform Builds
 
 ## Branding & Logo
@@ -317,7 +373,6 @@ Next.js 16 marketing site matching app aesthetic:
 - Next.js redirect page at `/app` → `/app/index.html`
 - All landing page CTAs link to `/app`
 - Google Analytics: `G-49RMEYQCTH` (active on both landing page and app)
-- OAuth: Supabase Google Auth configured with cephalyzer.com redirect URLs
 
 **Documentation**: See `/home/drilon/App-Vite/DEPLOYMENT.md` for complete deployment guide
 

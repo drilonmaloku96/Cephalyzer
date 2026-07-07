@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { useCephalometricStore } from '@/stores/cephalometric'
 import type { Point } from '@/types/cephalometric'
+import { PROTECTED_LANDMARK_NAMES } from '@/lib/measurement-calculations'
+import { toast } from 'sonner'
 
 export function PointManager() {
   const {
@@ -37,7 +39,8 @@ export function PointManager() {
     getPointsForCurrentImage,
     lines,
     createLineIntersectionPoint,
-    createPerpendicularIntersectionPoint
+    createPerpendicularIntersectionPoint,
+    reorderPoints
   } = useCephalometricStore()
 
   const [newPointName, setNewPointName] = useState('')
@@ -46,7 +49,37 @@ export function PointManager() {
   const [editingPointId, setEditingPointId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
   const [isAddPointOpen, setIsAddPointOpen] = useState(false)
-  
+
+  // Drag-and-drop state
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+
+  const handleDragStart = (e: React.DragEvent, index: number) => {
+    setDragIndex(index)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(index))
+  }
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDragOverIndex(index)
+  }
+
+  const handleDrop = (e: React.DragEvent, index: number) => {
+    e.preventDefault()
+    if (dragIndex !== null && dragIndex !== index && currentImage) {
+      reorderPoints(currentImage.id, dragIndex, index)
+    }
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }
+
+  const handleDragEnd = () => {
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }
+
   // Intersection point state
   const [intersectionType, setIntersectionType] = useState<'line-line' | 'point-line'>('line-line')
   const [selectedLine1, setSelectedLine1] = useState('')
@@ -143,7 +176,25 @@ export function PointManager() {
 
   const handleSaveEdit = () => {
     if (editingPointId && editingName.trim()) {
-      updatePoint(editingPointId, { name: editingName.trim() })
+      // All standard measurements look landmarks up by name — renaming a
+      // protected landmark would silently break every measurement using it.
+      const original = currentImagePoints.find((p: Point) => p.id === editingPointId)
+      const newName = editingName.trim()
+      if (original && original.name !== newName && PROTECTED_LANDMARK_NAMES.has(original.name)) {
+        toast.error(`"${original.name}" cannot be renamed`, {
+          description: 'This landmark name is required by the measurement calculations.'
+        })
+        setEditingPointId(null)
+        setEditingName('')
+        return
+      }
+      if (original && original.name !== newName && PROTECTED_LANDMARK_NAMES.has(newName)) {
+        toast.error(`"${newName}" is a reserved landmark name`, {
+          description: 'Choose a different name to avoid corrupting the standard measurements.'
+        })
+        return
+      }
+      updatePoint(editingPointId, { name: newName })
       setEditingPointId(null)
       setEditingName('')
     }
@@ -403,19 +454,32 @@ export function PointManager() {
             </p>
           ) : (
             <div className="space-y-0.5">
-              {currentImagePoints.map((point) => (
+              {currentImagePoints.map((point, index) => (
                 <div
                   key={point.id}
-                  className={`p-1.5 border rounded-lg transition-colors cursor-pointer ${
-                    selectedPointId === point.id 
-                      ? 'border-blue-500 bg-blue-900/30' 
-                      : 'border-gray-600 bg-gray-700/30 hover:bg-gray-700/50'
-                  }`}
+                  draggable
+                  onDragStart={(e) => handleDragStart(e, index)}
+                  onDragOver={(e) => handleDragOver(e, index)}
+                  onDrop={(e) => handleDrop(e, index)}
+                  onDragEnd={handleDragEnd}
+                  className={`p-1.5 border rounded-lg transition-colors ${
+                    dragOverIndex === index && dragIndex !== index
+                      ? 'border-blue-400 bg-blue-900/20'
+                      : selectedPointId === point.id
+                        ? 'border-blue-500 bg-blue-900/30'
+                        : 'border-gray-600 bg-gray-700/30 hover:bg-gray-700/50'
+                  } ${dragIndex === index ? 'opacity-40' : ''}`}
                   onClick={() => setSelectedPoint(point.id)}
+                  style={{ cursor: dragIndex !== null ? 'grabbing' : 'pointer' }}
                 >
                   <div className="flex items-center gap-2">
-                    <GripVertical className="h-4 w-4 text-gray-400" />
-                    <div className="flex-1">
+                    <div
+                      className="flex-shrink-0 cursor-grab active:cursor-grabbing text-gray-500 hover:text-gray-300 transition-colors"
+                      onMouseDown={(e) => e.stopPropagation()}
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
                       {editingPointId === point.id ? (
                         <div className="flex gap-2">
                           <Input
@@ -439,7 +503,7 @@ export function PointManager() {
                         </div>
                       ) : (
                         <div className="space-y-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap gap-y-0.5">
                             <span className="text-sm font-medium text-white">{point.name}</span>
                             <Badge className={`text-xs ${getPointTypeColor(point.type)}`}>
                               {getPointTypeLabel(point.type)}
@@ -478,7 +542,7 @@ export function PointManager() {
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       {!isIntersectionPoint(point) && !isPointPlaced(point) && !isPlacingSequence && (
                         <Button
                           size="sm"

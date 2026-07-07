@@ -144,38 +144,10 @@ export const REFERENCE_SCALE_CONSTANTS = {
   MOLAR_HEIGHT_MM: 16, // Molar overlay standard height
 } as const
 
-// Measurement Standards (Adult Caucasian Norms)
-export const MEASUREMENT_STANDARDS = {
-  // Angular measurements (in degrees)
-  SNA: { value: 82, deviation: 2 },
-  SNB: { value: 80, deviation: 2 },
-  ANB: { value: 2, deviation: 2 },
-  SNPg: { value: 81, deviation: 2 },
-  'NS-Ba': { value: 130, deviation: 5 },
-  'Gn-Go-Ar': { value: 125, deviation: 5 },
-  'ML-NSL': { value: 32, deviation: 5 },
-  'NL-NSL': { value: 8, deviation: 3 },
-  'ML-NL': { value: 24, deviation: 4 },
-  'H-Winkel': { value: 10, deviation: 4 },
-  'Nasolabialwinkel': { value: 110, deviation: 10 },
-  'Interinzisalwinkel': { value: 130, deviation: 10 },
-  '1er-NA': { value: 22, deviation: 5 },
-  '1er-NB': { value: 25, deviation: 5 },
-
-  // Linear measurements (in mm)
-  Wits: { value: -1, deviation: 2 },
-  '1er-NA (mm)': { value: 4, deviation: 2 },
-  '1er-NB (mm)': { value: 4, deviation: 2 },
-  'Kinngrübchen-NB (mm)': { value: -2, deviation: 2 },
-} as const
-
-// OAuth/Supabase Constants
-export const AUTH_CONSTANTS = {
-  RETRY_ATTEMPTS: 3,
-  RETRY_DELAY_MS: 1000,
-  TIMEOUT_MS: 30000, // 30 seconds
-  SESSION_CHECK_INTERVAL_MS: 60000, // 1 minute
-} as const
+// Measurement norms live in ONE place: `defaultStandards` in
+// lib/measurement-calculations.ts. A second table used to sit here with
+// contradictory values (incl. a sign-flipped Kinngrübchen-NB) and zero callers
+// — do not reintroduce it.
 
 // Error Messages
 export const ERROR_MESSAGES = {
@@ -186,7 +158,6 @@ export const ERROR_MESSAGES = {
   EXPORT_FAILED: 'Failed to export file. Please try again.',
   IMPORT_FAILED: 'Failed to import file. The file may be corrupted or in an invalid format.',
   NETWORK_ERROR: 'Network connection error. Please check your internet connection.',
-  AUTH_FAILED: 'Authentication failed. Please try signing in again.',
   TIMEOUT_ERROR: 'Operation timed out. Please try again.',
   COMPRESSION_FAILED: 'Image compression failed. The image may be corrupted.',
   INVALID_FILE_TYPE: 'Invalid file type. Please select a supported file format.',

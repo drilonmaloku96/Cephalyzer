@@ -112,12 +112,12 @@ export const createAnglesSlice: StateCreator<AnglesState & AnglesActions> = (
 
           if (allPoints.every((p) => p && p.x >= 0)) {
             calculatedValue = calculateAngleBetweenLines(line1, line2, state.points)
-            // Use acute angle (0-90°) for clinical line-line measurements
-            if (calculatedValue > 90) {
+            // Standard clinical line-line measurements use the acute angle (0-90°).
+            // Custom angles keep the full 0-180° so obtuse angles (e.g. a custom
+            // interincisal variant) remain measurable.
+            if (!angle.isCustom && calculatedValue > 90) {
               calculatedValue = 180 - calculatedValue
             }
-          } else {
-            console.log('Angle calculation skipped: not all points are placed yet')
           }
         }
       }

@@ -17,7 +17,7 @@ const buildFlags = [
   '--x64',
   '--publish=never',
   '--config.mac.target=dir',
-  '--config.mac.artifactName=${productName}-Intel-OPTIMIZED-v${version}.tar.gz'
+  '--config.mac.artifactName=${productName}-Intel-Mac-v${version}.tar.gz'
 ].join(' ');
 
 try {
@@ -29,7 +29,7 @@ try {
   
   // Build the app
   console.log('🔨 Building Vite app...');
-  execSync('npm run build', { stdio: 'inherit' });
+  execSync('npm run build:electron', { stdio: 'inherit' });
   
   // Build Electron app with Intel optimizations
   console.log('📦 Building Electron app for Intel Mac...');
@@ -41,7 +41,7 @@ try {
   const version = packageJson.version;
   const productName = packageJson.productName || packageJson.name;
   
-  const finalName = `${productName}-Intel-OPTIMIZED-v${version}.tar.gz`;
+  const finalName = `${productName}-Intel-Mac-v${version}.tar.gz`;
   
   // Look for the built app directory
   const possiblePaths = [
@@ -78,7 +78,7 @@ try {
     
     const outputPath = path.join(path.dirname(appPath), finalName);
     if (fs.existsSync(outputPath)) {
-      console.log(`✅ Intel Mac build completed: ${finalName}`);
+      console.log(`✅ Intel Mac (x64) build completed: ${finalName}`);
       console.log(`📁 Location: ${path.resolve(outputPath)}`);
       
       // Display build stats

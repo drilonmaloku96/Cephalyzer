@@ -17,7 +17,7 @@ const buildFlags = [
   '--arm64',
   '--publish=never',
   '--config.mac.target=dir',
-  '--config.mac.artifactName=${productName}-AppleSilicon-OPTIMIZED-v${version}.tar.gz'
+  '--config.mac.artifactName=${productName}-Apple-Silicon-v${version}.tar.gz'
 ].join(' ');
 
 try {
@@ -35,7 +35,7 @@ try {
   
   // Build the app
   console.log('🔨 Building Vite app...');
-  execSync('npm run build', { stdio: 'inherit' });
+  execSync('npm run build:electron', { stdio: 'inherit' });
   
   // Build Electron app with Apple Silicon optimizations
   console.log('📦 Building Electron app for Apple Silicon...');
@@ -47,7 +47,7 @@ try {
   const version = packageJson.version;
   const productName = packageJson.productName || packageJson.name;
   
-  const finalName = `${productName}-AppleSilicon-OPTIMIZED-v${version}.tar.gz`;
+  const finalName = `${productName}-Apple-Silicon-v${version}.tar.gz`;
   
   // Look for the built app directory
   const possiblePaths = [
@@ -88,7 +88,7 @@ try {
     
     const outputPath = path.join(path.dirname(appPath), finalName);
     if (fs.existsSync(outputPath)) {
-      console.log(`✅ Apple Silicon build completed: ${finalName}`);
+      console.log(`✅ Apple Silicon (ARM64) build completed: ${finalName}`);
       console.log(`📁 Location: ${path.resolve(outputPath)}`);
       
       // Display build stats

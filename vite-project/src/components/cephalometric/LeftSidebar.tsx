@@ -1,8 +1,9 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { ImageViewer } from './ImageViewer'
 import { ClinicalNotes } from './ClinicalNotes'
 import { useCephalometricStore } from '@/stores/cephalometric'
-import { Settings } from 'lucide-react'
+import { useScrollIndicator } from '@/hooks/useScrollIndicator'
+import { ChevronDown, Settings } from 'lucide-react'
 
 interface LeftSidebarProps {
   isVisible: boolean
@@ -11,6 +12,11 @@ interface LeftSidebarProps {
 
 export function LeftSidebar({ isVisible, onToggle }: LeftSidebarProps) {
   const { currentImage } = useCephalometricStore()
+
+  // Callback ref (not useRef) — the early return below means the node isn't
+  // there at mount; the state update on attach re-triggers the hook's effect
+  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null)
+  const { showArrow, scrollDown } = useScrollIndicator(contentEl)
 
   // Only show the sidebar if there's an image
   if (!currentImage) {
@@ -29,18 +35,30 @@ export function LeftSidebar({ isVisible, onToggle }: LeftSidebarProps) {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-auto p-3 space-y-5">
-          {/* Image Controls */}
-          <div>
-            <h3 className="text-xs font-medium text-gray-400 mb-2.5">Image Controls</h3>
-            <ImageViewer />
+        <div className="flex-1 relative overflow-hidden">
+          <div ref={setContentEl} className="h-full overflow-auto p-3 space-y-5">
+            {/* Image Controls */}
+            <div>
+              <h3 className="text-xs font-medium text-gray-400 mb-2.5">Image Controls</h3>
+              <ImageViewer />
+            </div>
+
+            {/* Clinical Notes */}
+            <div>
+              <h3 className="text-xs font-medium text-gray-400 mb-2.5">Clinical Notes</h3>
+              <ClinicalNotes />
+            </div>
           </div>
 
-          {/* Clinical Notes */}
-          <div>
-            <h3 className="text-xs font-medium text-gray-400 mb-2.5">Clinical Notes</h3>
-            <ClinicalNotes />
-          </div>
+          {showArrow && (
+            <button
+              onClick={scrollDown}
+              className="absolute bottom-2 left-1/2 -translate-x-1/2 z-50 h-7 w-7 flex items-center justify-center rounded-full bg-gray-800/90 border border-gray-700/60 text-gray-400 hover:text-gray-200 hover:bg-gray-700/90 shadow-lg transition-colors"
+              title="Scroll for more"
+            >
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

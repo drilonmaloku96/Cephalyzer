@@ -11,7 +11,7 @@ echo ""
 
 # Navigate to Vite project
 echo "📦 Step 1: Building main application..."
-cd /home/drilon/App-Vite/vite-project
+cd /Users/drilon/Coding/Cephalyzer/vite-project
 
 # Build for production
 npm run build
@@ -26,7 +26,7 @@ echo ""
 
 # Copy to landing page
 echo "📋 Step 2: Copying app to landing page..."
-cd /home/drilon/App-Vite/landing-page
+cd /Users/drilon/Coding/Cephalyzer/landing-page
 
 # Remove old app directory if it exists
 rm -rf public/app
@@ -35,7 +35,7 @@ rm -rf public/app
 mkdir -p public/app
 
 # Copy build output
-cp -r ../vite-project/dist/* public/app/
+cp -r /Users/drilon/Coding/Cephalyzer/vite-project/dist/* public/app/
 
 echo "✅ App copied to public/app/"
 echo ""
@@ -55,7 +55,7 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
     fi
 
     # Deploy to production
-    vercel --prod
+    npx vercel --prod --yes
 
     echo ""
     echo "✅ Deployment complete!"
@@ -63,7 +63,7 @@ else
     echo "⏸️  Deployment skipped"
     echo ""
     echo "To deploy later, run:"
-    echo "  cd /home/drilon/App-Vite/landing-page"
+    echo "  cd /Users/drilon/Coding/Cephalyzer/landing-page"
     echo "  vercel --prod"
 fi
 
@@ -76,7 +76,7 @@ echo "  cephalyzer.com     → Landing page"
 echo "  cephalyzer.com/app → Main application"
 echo ""
 echo "Local testing:"
-echo "  cd /home/drilon/App-Vite/landing-page"
+echo "  cd /Users/drilon/Coding/Cephalyzer/landing-page"
 echo "  npm run dev"
 echo "  Open http://localhost:3000"
 echo "================================"

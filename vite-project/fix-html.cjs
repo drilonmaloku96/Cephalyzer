@@ -8,6 +8,20 @@ const originalHtml = fs.readFileSync(htmlPath, 'utf8')
 
 console.log('Original HTML:', originalHtml)
 
+// Vite content-hashes the bundle filename (e.g. assets/index-AbCd1234.js) and emits
+// it as an ES module <script> tag. Pull the real tags out of Vite's own output
+// instead of hardcoding a filename — a hardcoded "./assets/index.js" 404s silently
+// (the file never exists) and React never mounts, which is exactly what happened here.
+const scriptTags = originalHtml.match(/<script[^>]*type="module"[^>]*><\/script>/g) || []
+const stylesheetTags = originalHtml.match(/<link[^>]*rel="stylesheet"[^>]*>/g) || []
+const modulePreloadTags = originalHtml.match(/<link[^>]*rel="modulepreload"[^>]*>/g) || []
+
+if (scriptTags.length === 0) {
+  throw new Error('fix-html.cjs: could not find the built module <script> tag in dist/index.html — aborting so we don\'t ship a build that silently fails to load')
+}
+
+const assetTags = [...modulePreloadTags, ...stylesheetTags, ...scriptTags].join('\n    ')
+
 // Create a completely new, simple HTML that will work with Electron
 const electronHTML = `<!doctype html>
 <html lang="en">
@@ -67,8 +81,8 @@ const electronHTML = `<!doctype html>
       }
     </style>
     
-    <script src="./assets/index.js"></script>
-    
+    ${assetTags}
+
     <script>
       console.log('=== CEPHALOMETRIC ANALYZER v1.0.0 ===');
       console.log('Platform:', navigator.platform);

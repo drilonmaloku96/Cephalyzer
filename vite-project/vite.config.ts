@@ -6,8 +6,8 @@ import { defineConfig } from "vite"
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
-  // Use /app/ for production build, ./ for dev
-  base: mode === 'production' ? '/app/' : './',
+  // Use /app/ for web production, ./ for Electron and dev
+  base: mode === 'electron' ? './' : mode === 'production' ? '/app/' : './',
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -22,9 +22,11 @@ export default defineConfig(({ mode }) => ({
       output: {
         format: 'iife', // IIFE for maximum compatibility
         manualChunks: undefined, // Single bundle
-        entryFileNames: 'assets/index.js',
-        chunkFileNames: 'assets/[name].js',
-        assetFileNames: 'assets/[name].[ext]',
+        // Content-hashed filenames — the DentVault webview caches aggressively and a
+        // stable assets/index.js URL kept serving stale bundles after sync-ceph
+        entryFileNames: 'assets/index-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash].[ext]',
         // Add polyfills for older environments
         intro: 'var global = globalThis || window; if (!window.global) window.global = window;',
       }
@@ -60,6 +62,9 @@ export default defineConfig(({ mode }) => ({
     'process.env.NODE_ENV': '"production"'
   },
   server: {
+    // 5173 belongs to DentVault (its Tauri devUrl is hardcoded to it) — a Cephalyzer
+    // dev server on 5173 makes the DentVault window silently open Cephalyzer instead
+    port: 5175,
     hmr: {
       overlay: false
     },

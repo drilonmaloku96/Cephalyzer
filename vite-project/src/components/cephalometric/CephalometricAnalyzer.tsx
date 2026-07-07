@@ -1,5 +1,14 @@
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import {
   Upload,
@@ -13,8 +22,12 @@ import {
   Box,
   BarChart3,
   PanelRightOpen,
-  PanelRightClose
+  PanelRightClose,
+  ChevronDown,
+  Loader2,
+  ArrowLeft
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { ImageUpload } from './ImageUpload'
 import { ImageViewer } from './ImageViewer'
 import { ImageCanvas } from './ImageCanvas'
@@ -32,6 +45,10 @@ import { useCephalometricStore } from '@/stores/cephalometric'
 import { ComparisonPage } from './ComparisonPage'
 import { AutoSaveIndicator } from '@/components/AutoSaveIndicator'
 import { startAutoSave } from '@/lib/store-autosave'
+import { saveCephToParent } from '@/lib/ceph-export'
+import { exportToPDF } from '@/lib/pdf-export-main'
+import { isEmbedded } from '@/lib/embed'
+import { useScrollIndicator } from '@/hooks/useScrollIndicator'
 
 export function CephalometricAnalyzer() {
   const {
@@ -59,6 +76,63 @@ export function CephalometricAnalyzer() {
   const [showComparisonPage, setShowComparisonPage] = useState(false)
   const [rightSidebarVisible, setRightSidebarVisible] = useState(true)
   const currentImagePoints = getPointsForCurrentImage()
+
+  // Embedded-in-DentVault mode: the vault owns the file lifecycle, so the
+  // standalone Load/Export/Compare/Clear toolbar is replaced by a single Save flow
+  const embedded = isEmbedded()
+  const [isSaving, setIsSaving] = useState(false)
+  const [showSaveDialog, setShowSaveDialog] = useState(false)
+  const [saveCeph, setSaveCeph] = useState(true)
+  const [savePDF, setSavePDF] = useState(true)
+  const [includeHarmonyBox, setIncludeHarmonyBox] = useState(true)
+  const [saveFileName, setSaveFileName] = useState('')
+
+  // Right-panel scroll arrow (callback ref — panel mounts conditionally)
+  const [rightPanelEl, setRightPanelEl] = useState<HTMLDivElement | null>(null)
+  const { showArrow: showRightArrow, scrollDown: scrollRightPanel } = useScrollIndicator(rightPanelEl)
+
+  const sanitizeFileName = (name: string) => name.replace(/[\\/:*?"<>|]/g, '').trim()
+
+  const handleSave = () => {
+    // Filename mirrors the X-ray's basename so the analysis lands next to it in the
+    // vault and DentVault's sibling-.ceph lookup reopens it on the next Analyze click
+    const base = currentImage?.file?.name?.replace(/\.[^.]+$/, '')
+      || patientName
+      || 'cephalometric-analysis'
+    setSaveFileName(sanitizeFileName(base))
+    setShowSaveDialog(true)
+  }
+
+  const handleConfirmSave = async () => {
+    const fileName = sanitizeFileName(saveFileName)
+    if (!fileName) {
+      toast.error('Please enter a file name')
+      return
+    }
+
+    setIsSaving(true)
+    try {
+      if (saveCeph) {
+        await saveCephToParent(fileName)
+      }
+      if (savePDF) {
+        try {
+          await exportToPDF(fileName, includeHarmonyBox, patientName || '')
+        } catch (error) {
+          // PDF failure is non-fatal — the .ceph (if requested) is already saved
+          console.error('PDF export failed:', error)
+        }
+      }
+      setShowSaveDialog(false)
+      if (isEmbedded()) {
+        window.parent.postMessage({ type: 'NAVIGATE_BACK' }, '*')
+      }
+    } catch (error) {
+      console.error('Vault save failed:', error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   // Auto-hide upload when image is loaded
   useEffect(() => {
@@ -92,6 +166,18 @@ export function CephalometricAnalyzer() {
       document.removeEventListener('keydown', handleKeyDown)
     }
   }, [undoLastPoint])
+
+  // Embedded: Escape backs out to DentVault (unless a dialog/overlay is consuming it)
+  useEffect(() => {
+    if (!embedded) return
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      window.parent.postMessage({ type: 'NAVIGATE_BACK' }, '*')
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [embedded])
 
   // Auto-start placement sequence when there are unplaced points (works even when right sidebar is hidden)
   useEffect(() => {
@@ -142,14 +228,31 @@ export function CephalometricAnalyzer() {
       <header className="bg-gray-900/95 backdrop-blur-xl border-b border-gray-800/60 px-5 py-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img
-              src="/cephalyzer-logo.jpg"
-              alt="Cephalyzer"
-              className="h-10 w-auto object-contain rounded-md"
-            />
-            <div>
+            {embedded ? (
+              <button
+                type="button"
+                onClick={() => window.parent.postMessage({ type: 'NAVIGATE_BACK' }, '*')}
+                className="group relative shrink-0 rounded-md overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+                title="Back to DentVault (Esc)"
+              >
+                <img
+                  src={`${import.meta.env.BASE_URL}cephalyzer-logo.jpg`}
+                  alt="Back to DentVault"
+                  className="h-10 w-auto object-contain rounded-md transition-opacity group-hover:opacity-25"
+                />
+                <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <ArrowLeft className="h-5 w-5 text-white" />
+                </span>
+              </button>
+            ) : (
+              <img
+                src={`${import.meta.env.BASE_URL}cephalyzer-logo.jpg`}
+                alt="Cephalyzer"
+                className="h-10 w-auto object-contain rounded-md"
+              />
+            )}
+            <div className="flex flex-col justify-center">
               <div className="flex items-center gap-2.5">
-                <h1 className="text-base font-semibold tracking-tight text-white">Cephalyzer</h1>
                 {patientName && (
                   <div className="bg-gray-800 border border-gray-700/50 rounded-md px-2.5 py-0.5">
                     <span className="text-xs font-medium text-gray-300">
@@ -178,36 +281,58 @@ export function CephalometricAnalyzer() {
               Harmony Box
             </Button>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowComparisonPage(true)}
-              className="text-gray-400 hover:bg-gray-700/50 hover:text-gray-200 h-8 px-3 text-xs"
-              title="Open Comparison Mode"
-            >
-              <BarChart3 className="h-4 w-4 mr-1.5" />
-              Compare
-            </Button>
+            {!embedded && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowComparisonPage(true)}
+                className="text-gray-400 hover:bg-gray-700/50 hover:text-gray-200 h-8 px-3 text-xs"
+                title="Open Comparison Mode"
+              >
+                <BarChart3 className="h-4 w-4 mr-1.5" />
+                Compare
+              </Button>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
-            <LoadDialog />
+            {!embedded && <LoadDialog />}
             {currentImage && (
               <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setCurrentImage(null)
-                    setPatientName(null)
-                    setShowUpload(true)
-                  }}
-                  disabled={!currentImage}
-                  className="text-gray-400 hover:bg-gray-800/60 hover:text-gray-200 h-8 px-3 text-xs disabled:opacity-40"
-                >
-                  <X className="h-4 w-4 mr-1.5" />
-                  Clear
-                </Button>
-                <ExportDialog />
+                {!embedded && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setCurrentImage(null)
+                        setPatientName(null)
+                        setShowUpload(true)
+                      }}
+                      disabled={!currentImage}
+                      className="text-gray-400 hover:bg-gray-800/60 hover:text-gray-200 h-8 px-3 text-xs disabled:opacity-40"
+                    >
+                      <X className="h-4 w-4 mr-1.5" />
+                      Clear
+                    </Button>
+                    <ExportDialog />
+                  </>
+                )}
+                {embedded && (
+                  <Button
+                    size="sm"
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="bg-blue-600 hover:bg-blue-500 text-white h-8 px-3 text-xs"
+                    title="Save analysis to the patient vault"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4 mr-1.5" />
+                    )}
+                    Save
+                  </Button>
+                )}
                 <div className="w-px h-5 bg-gray-700/30 mx-0.5" />
                 <Button
                   variant="ghost"
@@ -251,14 +376,22 @@ export function CephalometricAnalyzer() {
                 onToggle={() => {}}
               />
 
-              {/* Settings Button and Image Upload (auto-hide after upload) */}
-              {(!currentImage || showUpload) && (
-                <div className="p-3 border-b border-gray-800/50 space-y-3">
-                  <div className="flex justify-end">
-                    <SettingsDialog />
-                  </div>
+              {/* Settings Button and Image Upload (auto-hide after upload).
+                  Embedded: no upload UI — DentVault pushes the image over the bridge,
+                  but ImageUpload must stay mounted (it owns the message listener). */}
+              {embedded ? (
+                <div className="hidden">
                   <ImageUpload />
                 </div>
+              ) : (
+                (!currentImage || showUpload) && (
+                  <div className="p-3 border-b border-gray-800/50 space-y-3">
+                    <div className="flex justify-end">
+                      <SettingsDialog />
+                    </div>
+                    <ImageUpload />
+                  </div>
+                )
               )}
 
               {/* Main Canvas Area */}
@@ -267,6 +400,13 @@ export function CephalometricAnalyzer() {
                   <div className="relative h-full">
                     <ImageCanvas />
                     <FloatingPointIndicator />
+                  </div>
+                ) : embedded ? (
+                  <div className="h-full flex items-center justify-center">
+                    <div className="text-center max-w-xs">
+                      <Loader2 className="mx-auto mb-4 h-8 w-8 text-gray-500 animate-spin" />
+                      <p className="text-gray-400 text-sm">Loading X-ray…</p>
+                    </div>
                   </div>
                 ) : (
                   <div className="h-full flex items-center justify-center">
@@ -293,15 +433,27 @@ export function CephalometricAnalyzer() {
 
               {/* Right Panel - Continuous Scrollable Toolbar */}
               <ResizablePanel defaultSize={35} minSize={25}>
-                <div className="h-full overflow-auto relative">
-                  {/* Purple tint overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-br from-purple-500/28 via-purple-600/22 to-purple-700/25 pointer-events-none" />
-                  <div className="relative h-full bg-gray-900/80">
-                    <ConfigurationTabs
-                      allSectionsCollapsed={allSectionsCollapsed}
-                      onToggleAllSections={setAllSectionsCollapsed}
-                    />
+                <div className="h-full relative overflow-hidden">
+                  <div ref={setRightPanelEl} className="h-full overflow-auto relative">
+                    {/* Purple tint overlay */}
+                    <div className="absolute inset-0 bg-gradient-to-br from-purple-500/28 via-purple-600/22 to-purple-700/25 pointer-events-none" />
+                    <div className="relative h-full bg-gray-900/80">
+                      <ConfigurationTabs
+                        allSectionsCollapsed={allSectionsCollapsed}
+                        onToggleAllSections={setAllSectionsCollapsed}
+                      />
+                    </div>
                   </div>
+
+                  {showRightArrow && (
+                    <button
+                      onClick={scrollRightPanel}
+                      className="absolute bottom-2 left-1/2 -translate-x-1/2 z-50 h-7 w-7 flex items-center justify-center rounded-full bg-gray-800/90 border border-gray-700/60 text-gray-400 hover:text-gray-200 hover:bg-gray-700/90 shadow-lg transition-colors"
+                      title="Scroll for more"
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </ResizablePanel>
             </>
@@ -317,6 +469,71 @@ export function CephalometricAnalyzer() {
 
       {/* Harmony Box Overlay */}
       {showHarmonyBox && <HarmonyBox />}
+
+      {/* Vault save options (embedded mode only) */}
+      {embedded && (
+        <Dialog open={showSaveDialog} onOpenChange={(open) => !isSaving && setShowSaveDialog(open)}>
+          <DialogContent className="sm:max-w-sm bg-gray-900 border-gray-700/50 text-white">
+            <DialogHeader>
+              <DialogTitle className="text-base font-medium text-white">Save Analysis</DialogTitle>
+              <DialogDescription className="text-sm text-gray-400">
+                Saved next to the X-ray as <span className="text-gray-300 font-medium">{saveFileName}</span>
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2.5">
+                <label className="flex items-center gap-2.5 text-sm text-gray-300 cursor-pointer">
+                  <Checkbox
+                    checked={saveCeph}
+                    onCheckedChange={(checked) => setSaveCeph(checked === true)}
+                  />
+                  Analysis file (.ceph)
+                </label>
+                <label className="flex items-center gap-2.5 text-sm text-gray-300 cursor-pointer">
+                  <Checkbox
+                    checked={savePDF}
+                    onCheckedChange={(checked) => setSavePDF(checked === true)}
+                  />
+                  PDF report
+                </label>
+                {savePDF && (
+                  <label className="flex items-center gap-2.5 text-sm text-gray-400 cursor-pointer pl-6">
+                    <Checkbox
+                      checked={includeHarmonyBox}
+                      onCheckedChange={(checked) => setIncludeHarmonyBox(checked === true)}
+                    />
+                    Include Harmony Box page
+                  </label>
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                variant="ghost"
+                onClick={() => setShowSaveDialog(false)}
+                disabled={isSaving}
+                className="text-gray-400 hover:text-gray-200 h-8 px-4 text-sm"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleConfirmSave}
+                disabled={isSaving || (!saveCeph && !savePDF)}
+                className="bg-blue-600 hover:bg-blue-500 text-white h-8 px-4 text-sm"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  'Save'
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

@@ -59,7 +59,8 @@ export function ImageCanvas() {
     referenceScale,
     nextPointInSequence,
     anatomicalOverlayVisible,
-    updateImageSettings
+    updateImageSettings,
+    scrollWheelZoom
   } = useCephalometricStore()
 
   // Debug logging and reset actual dimensions when image changes
@@ -785,6 +786,31 @@ export function ImageCanvas() {
       return () => clearTimeout(timer)
     }
   }, [points, drawCanvas, isWindows, isIntelMac, isAppleSilicon])
+
+  // Refs to avoid stale closures in wheel handler
+  const viewportRef = useRef(viewport)
+  viewportRef.current = viewport
+  const scrollWheelZoomRef = useRef(scrollWheelZoom)
+  scrollWheelZoomRef.current = scrollWheelZoom
+
+  // Scroll wheel zoom
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!scrollWheelZoomRef.current) return
+      e.preventDefault()
+      const zoomStep = 0.12
+      const delta = e.deltaY > 0 ? -zoomStep : zoomStep
+      const current = viewportRef.current
+      const newScale = Math.max(0.1, Math.min(5, current.scale + delta))
+      setViewport({ ...current, scale: newScale })
+    }
+
+    container.addEventListener('wheel', handleWheel, { passive: false })
+    return () => container.removeEventListener('wheel', handleWheel)
+  }, [setViewport])
 
   // Keyboard handler for drag adjustment modes (B/C/Z)
   useEffect(() => {

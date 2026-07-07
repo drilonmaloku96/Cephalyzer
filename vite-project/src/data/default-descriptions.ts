@@ -4,10 +4,10 @@ import { MeasurementDescription } from '../types/cephalometric'
 // Based on established orthodontic and cephalometric analysis principles
 export const defaultMeasurementDescriptions: Record<string, MeasurementDescription> = {
   'SNA': {
-    negative2SD: 'Severe maxillary retrognathism indicating Class II skeletal pattern.',
+    negative2SD: 'Severe maxillary retrognathism indicating Class III skeletal pattern.',
     negative1SD: 'Moderate maxillary retrognathism, consider advancement procedures.',
     positive1SD: 'Mild maxillary prognathism within acceptable limits.',
-    positive2SD: 'Significant maxillary prognathism indicating Class III pattern.'
+    positive2SD: 'Significant maxillary prognathism indicating Class II skeletal pattern.'
   },
 
   'SNB': {
@@ -53,10 +53,10 @@ export const defaultMeasurementDescriptions: Record<string, MeasurementDescripti
   },
 
   'NL-NSL': {
-    negative2SD: 'Severely downward tilted maxillary plane affecting facial height.',
-    negative1SD: 'Moderately downward tilted maxillary plane.',
-    positive1SD: 'Mildly upward tilted maxillary plane, acceptable variation.',
-    positive2SD: 'Severely upward tilted maxillary plane affecting balance.'
+    negative2SD: 'Severely upward tilted maxillary plane, associated with deep bite tendency.',
+    negative1SD: 'Moderately upward tilted maxillary plane, monitor vertical dimension.',
+    positive1SD: 'Mildly downward tilted maxillary plane, acceptable variation.',
+    positive2SD: 'Severely downward tilted maxillary plane with open bite tendency.'
   },
 
   'ML-NL': {
