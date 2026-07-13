@@ -1,4 +1,6 @@
-# Cephalyzer - Professional Cephalometric Analysis
+# Cephalyzer - Analysis
+
+THIS IS AN EXPERIMENT, USE AT YOUR OWN RISK. THIS IS NOT A MEDICALLY LICENSED APP. THE REST OF THE DESCRIPTION IS WRITTEN BY AI. THIS WHOLE PROJECT WAS VIBE-CODED, with a lot of love- but still vibe coded. THIS IS FOR EDUCATIONAL PURPOSES ONLY
 
 Professional orthodontic X-ray analysis application with complete measurement suite, template system, and clinical reporting.
 
