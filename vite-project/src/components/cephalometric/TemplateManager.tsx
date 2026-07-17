@@ -64,7 +64,8 @@ export function TemplateManager() {
         name: templateName.trim(),
         description: templateDescription.trim(),
         version: 2, // Template version with point/line mappings
-        points: (points || []).filter(p => p && p.name).map(p => ({
+        // Freehand measurements are patient data — never saved into templates
+        points: (points || []).filter(p => p && p.name && p.type !== 'freehand').map(p => ({
           name: p.name,
           description: p.description,
           type: p.type,
@@ -129,7 +130,7 @@ export function TemplateManager() {
 
           return baseAngle
         }),
-        distances: (distances || []).filter(d => d && d.name).map(d => {
+        distances: (distances || []).filter(d => d && d.name && !d.isFreehand).map(d => {
           const baseDistance = {
             name: d.name,
             description: d.description || '',

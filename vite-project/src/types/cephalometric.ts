@@ -4,7 +4,7 @@ export interface Point {
   description?: string
   x: number
   y: number
-  type: 'standard' | 'intersection' | 'reference' | 'soft_tissue'
+  type: 'standard' | 'intersection' | 'reference' | 'soft_tissue' | 'freehand'
   visible: boolean
   imageId: string
   // Intersection metadata
@@ -50,6 +50,7 @@ export interface Distance {
   value?: number // Calculated distance in mm
   visible: boolean
   isCustom?: boolean // For custom analysis measurements
+  isFreehand?: boolean // Patient data: measured via the canvas measure tool, never part of a template
   standardValue?: number // Standard/expected value for custom measurements
   standardDeviation?: number // Standard deviation for custom measurements
 }

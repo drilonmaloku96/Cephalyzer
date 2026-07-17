@@ -1,223 +1,125 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useMemo } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Slider } from '@/components/ui/slider'
 import { ArrowLeft, Upload, FileText, Play } from 'lucide-react'
 import { ComparisonAnatomicalCanvas } from './ComparisonAnatomicalCanvas'
 import { ComparisonMeasurementsTable } from './ComparisonMeasurementsTable'
 import { SimpleComparisonExport } from './SimpleComparisonExport'
 import { generateAnatomicalOverlaysFromPoints } from '@/lib/overlay-generator'
-import { convertTiffToPng, isTiffFile, getTiffDimensions } from '@/lib/tiff-converter'
+import { computeComparisonData, type ComparisonCephFile } from '@/lib/comparison-data'
+import { getViewBoxSize, type ComparisonAlignment, type ComparisonRenderFile } from '@/lib/comparison-render'
 
 interface ComparisonPageProps {
   onBack: () => void
 }
 
-interface CephFile {
-  file: File
-  data: any
-  points: any[]
-  anatomicalOverlays?: {
-    svgContent: string
-    sPoint: { x: number; y: number } | null
+const toRenderFile = (cephFile: ComparisonCephFile | null): ComparisonRenderFile | undefined => {
+  if (!cephFile) return undefined
+
+  const imageInfo = cephFile.data?.metadata?.imageInfo
+  const imageWidth = imageInfo?.width ?? 0
+  const imageHeight = imageInfo?.height ?? 0
+  const imageSize =
+    (imageWidth > 0 && imageHeight > 0)
+      ? { width: imageWidth, height: imageHeight }
+      : (cephFile.anatomicalOverlays?.svgContent && getViewBoxSize(cephFile.anatomicalOverlays.svgContent)) ||
+        { width: 800, height: 600 }
+
+  return {
+    points: cephFile.points,
+    overlays: cephFile.anatomicalOverlays ?? null,
+    imageSize,
+    scaleFactor: cephFile.data?.referenceScale?.scaleFactor ?? null
   }
-  isImageFile?: boolean
 }
 
 export function ComparisonPage({ onBack }: ComparisonPageProps) {
-  const [ceph1File, setCeph1File] = useState<CephFile | null>(null)
-  const [ceph2File, setCeph2File] = useState<CephFile | null>(null)
+  const [ceph1File, setCeph1File] = useState<ComparisonCephFile | null>(null)
+  const [ceph2File, setCeph2File] = useState<ComparisonCephFile | null>(null)
   const [showComparison, setShowComparison] = useState(false)
   const [ceph1Visible, setCeph1Visible] = useState(true)
   const [ceph2Visible, setCeph2Visible] = useState(true)
+  const [alignment, setAlignment] = useState<ComparisonAlignment>('NL')
   const [zoomLevel, setZoomLevel] = useState(100)
-  const [comparisonData, setComparisonData] = useState<any[]>([])
   const ceph1InputRef = useRef<HTMLInputElement>(null)
   const ceph2InputRef = useRef<HTMLInputElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  const comparisonData = useMemo(
+    () => computeComparisonData(ceph1File, ceph2File),
+    [ceph1File, ceph2File]
+  )
+  const renderFile1 = useMemo(() => toRenderFile(ceph1File), [ceph1File])
+  const renderFile2 = useMemo(() => toRenderFile(ceph2File), [ceph2File])
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>, fileNumber: 1 | 2) => {
     const file = event.target.files?.[0]
-    
+    event.target.value = ''
     if (!file) return
-    
+
+    if (!file.name.toLowerCase().endsWith('.ceph')) {
+      toast.error('Please select a .ceph analysis file. Comparison mode works with saved analyses, not raw images.')
+      return
+    }
+
     try {
-      if (file.name.endsWith('.ceph')) {
-        // Handle .ceph file
-        const text = await file.text()
-        const data = JSON.parse(text)
-        
-        console.log('Loading .ceph file:', file.name)
-        console.log('Ceph file data:', {
-          hasAnatomicalOverlays: !!data.anatomicalOverlays,
-          overlaysSVGLength: data.anatomicalOverlays?.svgContent?.length || 0,
-          sPoint: data.anatomicalOverlays?.sPoint,
-          pointsCount: (data.points || []).length
-        })
+      const text = await file.text()
+      const data = JSON.parse(text)
 
-        // Generate anatomical overlays from stored points if no pre-rendered overlays exist
-        let anatomicalOverlays = data.anatomicalOverlays
-        
-        if (!anatomicalOverlays && data.points && data.points.length > 0) {
-          console.log('No pre-rendered overlays found, generating from points...')
-          const imageWidth = data.metadata?.imageInfo?.width || 800
-          const imageHeight = data.metadata?.imageInfo?.height || 600
-          
-          // Pass the reference scale from the ceph data to ensure proper molar scaling
-          const referenceScale = data.referenceScale || null
-          console.log('Using reference scale for overlay generation:', referenceScale)
-          
-          const generatedOverlays = generateAnatomicalOverlaysFromPoints(data.points, imageWidth, imageHeight, referenceScale)
-          
-          if (generatedOverlays) {
-            anatomicalOverlays = generatedOverlays
-            console.log('Successfully generated anatomical overlays from points:', {
-              svgContentLength: generatedOverlays.svgContent.length,
-              sPoint: generatedOverlays.sPoint
-            })
-          } else {
-            console.log('Could not generate anatomical overlays - insufficient points')
-          }
-        }
-
-        const cephFile: CephFile = {
-          file,
-          data,
-          points: data.points || [],
-          anatomicalOverlays: anatomicalOverlays || undefined,
-          isImageFile: false
-        }
-        
-        console.log('Created ceph file object:', {
-          hasOverlays: !!cephFile.anatomicalOverlays,
-          overlayData: cephFile.anatomicalOverlays,
-          wasGenerated: !data.anatomicalOverlays && !!anatomicalOverlays
-        })
-        
-        if (fileNumber === 1) {
-          setCeph1File(cephFile)
-        } else {
-          setCeph2File(cephFile)
-        }
-      } else {
-        // Handle image file (TIF, TIFF, PNG, JPG, etc.)
-        const fileName = file.name.toLowerCase()
-        const isValidImage = file.type.startsWith('image/') || 
-                            fileName.endsWith('.tif') || 
-                            fileName.endsWith('.tiff') ||
-                            fileName.endsWith('.jpg') ||
-                            fileName.endsWith('.jpeg') ||
-                            fileName.endsWith('.png') ||
-                            fileName.endsWith('.gif')
-        
-        if (!isValidImage) {
-          alert('Please select a valid image file (PNG, JPG, JPEG, GIF, TIF, TIFF) or .ceph file')
-          event.target.value = ''
-          return
-        }
-        
-        console.log('Loading image file:', file.name)
-        
-        // Handle TIF/TIFF conversion if needed
-        let imageWidth = 800
-        let imageHeight = 600
-        
-        if (isTiffFile(file)) {
-          try {
-            console.log('Converting TIF/TIFF file for comparison mode:', file.name)
-            const dimensions = await getTiffDimensions(file)
-            imageWidth = dimensions.width
-            imageHeight = dimensions.height
-            
-            // Convert TIF/TIFF to PNG data URL for display
-            const pngDataUrl = await convertTiffToPng(file)
-            console.log('TIF/TIFF converted successfully for comparison:', {
-              width: imageWidth,
-              height: imageHeight,
-              dataUrlLength: pngDataUrl.length
-            })
-          } catch (error) {
-            console.error('Error converting TIF/TIFF for comparison:', error)
-            alert('Failed to convert TIF/TIFF file. Please try a different file.')
-            event.target.value = ''
-            return
-          }
-        }
-        
-        // Create a simple data structure for image files
-        const imageData = {
-          metadata: {
-            fileName: file.name,
-            exportDate: new Date().toISOString(),
-            imageInfo: {
-              name: file.name,
-              width: imageWidth,
-              height: imageHeight
-            }
-          },
-          points: [],
-          lines: [],
-          angles: [],
-          distances: []
-        }
-        
-        const cephFile: CephFile = {
-          file,
-          data: imageData,
-          points: [],
-          anatomicalOverlays: undefined,
-          isImageFile: true
-        }
-        
-        if (fileNumber === 1) {
-          setCeph1File(cephFile)
-        } else {
-          setCeph2File(cephFile)
-        }
+      const points = Array.isArray(data.points) ? data.points : []
+      if (points.length === 0) {
+        toast.error(`"${file.name}" contains no landmark points — nothing to compare.`)
+        return
       }
-      
-      // Reset the file input
-      event.target.value = ''
+
+      // Generate anatomical overlays from the stored points if the file
+      // was exported without pre-rendered overlays
+      let anatomicalOverlays = data.anatomicalOverlays
+      if (!anatomicalOverlays?.svgContent) {
+        const imageWidth = data.metadata?.imageInfo?.width || 800
+        const imageHeight = data.metadata?.imageInfo?.height || 600
+        anatomicalOverlays = generateAnatomicalOverlaysFromPoints(
+          points,
+          imageWidth,
+          imageHeight,
+          data.referenceScale || null
+        ) || undefined
+      }
+
+      const cephFile: ComparisonCephFile = {
+        file,
+        data,
+        points,
+        anatomicalOverlays
+      }
+
+      if (fileNumber === 1) {
+        setCeph1File(cephFile)
+      } else {
+        setCeph2File(cephFile)
+      }
     } catch (error) {
-      console.error('Error loading file:', error)
-      alert('Error loading file. Please ensure it is a valid .ceph file or image file.')
-      event.target.value = ''
+      console.error('Error loading .ceph file:', error)
+      toast.error(`Could not read "${file.name}". Please ensure it is a valid .ceph file.`)
     }
   }
 
   const getStatusText = () => {
     if (!ceph1File && !ceph2File) {
-      return "Please upload both files (.ceph or images) to begin comparison"
+      return 'Upload both .ceph analysis files to begin comparison'
     } else if (ceph1File && !ceph2File) {
-      return "File 1 loaded. Please upload File 2."
+      return 'File 1 loaded. Please upload File 2.'
     } else if (!ceph1File && ceph2File) {
-      return "File 2 loaded. Please upload File 1."
-    } else {
-      return "Both files loaded. Ready for comparison!"
+      return 'File 2 loaded. Please upload File 1.'
     }
+    return 'Both files loaded. Ready for comparison!'
   }
 
-  const getStatusColor = () => {
-    if (ceph1File && ceph2File) {
-      return "text-green-400"
-    } else {
-      return "text-gray-400"
-    }
-  }
-
-  const startComparison = () => {
-    if (ceph1File && ceph2File) {
-      setShowComparison(true)
-    }
-  }
-
-  const resetComparison = () => {
-    setShowComparison(false)
-  }
-
-  if (showComparison) {
+  if (showComparison && ceph1File && ceph2File) {
     return (
       <div className="fixed inset-0 bg-gray-950 z-50 flex flex-col">
         {/* Header */}
@@ -235,7 +137,7 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
             <div>
               <h1 className="text-xl font-bold text-white">Anatomical Overlay Comparison</h1>
               <p className="text-xs text-gray-400">
-                Comparing {ceph1File?.file.name} vs {ceph2File?.file.name}
+                Comparing {ceph1File.file.name} vs {ceph2File.file.name}
               </p>
             </div>
           </div>
@@ -243,11 +145,17 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
             <SimpleComparisonExport
               ceph1File={ceph1File}
               ceph2File={ceph2File}
+              comparisonData={comparisonData}
+              renderFile1={renderFile1}
+              renderFile2={renderFile2}
+              ceph1Visible={ceph1Visible}
+              ceph2Visible={ceph2Visible}
+              alignment={alignment}
             />
             <Button
               variant="outline"
               size="sm"
-              onClick={resetComparison}
+              onClick={() => setShowComparison(false)}
               className="border-gray-600 bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white hover:border-gray-500"
             >
               Back to Upload
@@ -265,18 +173,20 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
                   {/* Canvas */}
                   <div style={{ width: '650px', height: '600px' }}>
                     <ComparisonAnatomicalCanvas
-                      ceph1Points={ceph1File?.points || []}
-                      ceph2Points={ceph2File?.points || []}
-                      ceph1Overlays={ceph1File?.anatomicalOverlays}
-                      ceph2Overlays={ceph2File?.anatomicalOverlays}
+                      file1={renderFile1}
+                      file2={renderFile2}
+                      file1Label={ceph1File.file.name}
+                      file2Label={ceph2File.file.name}
                       width={650}
                       height={600}
-                      ceph1Visible={ceph1Visible}
-                      ceph2Visible={ceph2Visible}
+                      file1Visible={ceph1Visible}
+                      file2Visible={ceph2Visible}
+                      alignment={alignment}
                       zoomLevel={zoomLevel}
+                      onZoomChange={setZoomLevel}
                     />
                   </div>
-                  
+
                   {/* Visibility Controls */}
                   <div className="flex flex-col justify-center space-y-6">
                     <Card className="bg-gray-800 border-gray-600 p-4">
@@ -293,7 +203,7 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
                             Ceph File 1
                           </Label>
                         </div>
-                        
+
                         <div className="flex items-center space-x-3">
                           <Checkbox
                             id="ceph2-visible"
@@ -307,7 +217,39 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
                         </div>
                       </div>
                     </Card>
-                    
+
+                    {/* Alignment Mode */}
+                    <Card className="bg-gray-800 border-gray-600 p-4">
+                      <h3 className="text-white text-sm font-medium mb-1">Superimposition</h3>
+                      <p className="text-xs text-gray-400 mb-4">
+                        Both tracings are registered at the S point
+                      </p>
+                      <RadioGroup
+                        value={alignment}
+                        onValueChange={(value) => setAlignment(value as ComparisonAlignment)}
+                        className="space-y-3"
+                      >
+                        <div className="flex items-center space-x-3">
+                          <RadioGroupItem value="NL" id="align-nl" className="border-gray-500 text-white" />
+                          <Label htmlFor="align-nl" className="text-sm text-gray-300">
+                            Palatal planes (Spa–Spp) parallel
+                          </Label>
+                        </div>
+                        <div className="flex items-center space-x-3">
+                          <RadioGroupItem value="SN" id="align-sn" className="border-gray-500 text-white" />
+                          <Label htmlFor="align-sn" className="text-sm text-gray-300">
+                            S–N lines aligned (cranial base)
+                          </Label>
+                        </div>
+                        <div className="flex items-center space-x-3">
+                          <RadioGroupItem value="S" id="align-s" className="border-gray-500 text-white" />
+                          <Label htmlFor="align-s" className="text-sm text-gray-300">
+                            S point only (no rotation)
+                          </Label>
+                        </div>
+                      </RadioGroup>
+                    </Card>
+
                     {/* Zoom Control */}
                     <Card className="bg-gray-800 border-gray-600 p-4">
                       <h3 className="text-white text-sm font-medium mb-4">Zoom Level</h3>
@@ -337,13 +279,86 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
             </Card>
 
             {/* Measurements Table Section */}
-            <ComparisonMeasurementsTable 
-              ceph1File={ceph1File}
-              ceph2File={ceph2File}
-            />
+            <ComparisonMeasurementsTable data={comparisonData} />
           </div>
         </div>
       </div>
+    )
+  }
+
+  const uploadCard = (fileNumber: 1 | 2) => {
+    const cephFile = fileNumber === 1 ? ceph1File : ceph2File
+    const setCephFile = fileNumber === 1 ? setCeph1File : setCeph2File
+    const inputRef = fileNumber === 1 ? ceph1InputRef : ceph2InputRef
+    const accent = fileNumber === 1
+      ? {
+          loadedBg: 'bg-red-600',
+          dashedBox: 'bg-red-600/20 border-red-500',
+          icon: 'text-red-400',
+          button: 'border-red-500 bg-red-900/20 text-red-400 hover:bg-red-800/30 hover:text-red-300 hover:border-red-400'
+        }
+      : {
+          loadedBg: 'bg-blue-600',
+          dashedBox: 'bg-blue-600/20 border-blue-500',
+          icon: 'text-blue-400',
+          button: 'border-blue-500 bg-blue-900/20 text-blue-400 hover:bg-blue-800/30 hover:text-blue-300 hover:border-blue-400'
+        }
+
+    return (
+      <Card className="bg-gray-900 border-gray-700">
+        <CardContent className="flex flex-col items-center justify-center p-8 text-center space-y-4">
+          {cephFile ? (
+            <>
+              <div className={`w-16 h-16 ${accent.loadedBg} rounded-lg flex items-center justify-center`}>
+                <FileText className="h-8 w-8 text-white" />
+              </div>
+              <div>
+                <h3 className="text-lg font-medium text-white mb-1">File {fileNumber} Loaded</h3>
+                <p className="text-sm text-gray-400">{cephFile.file.name}</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {cephFile.points.length} points
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCephFile(null)}
+                className="border-gray-600 bg-gray-800 text-gray-200 hover:bg-red-600 hover:text-white hover:border-red-500"
+              >
+                Remove File
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className={`w-16 h-16 ${accent.dashedBox} border-2 border-dashed rounded-lg flex items-center justify-center`}>
+                <Upload className={`h-8 w-8 ${accent.icon}`} />
+              </div>
+              <div>
+                <h3 className="text-lg font-medium text-white mb-1">File {fileNumber}</h3>
+                <p className="text-sm text-gray-400">
+                  Upload {fileNumber === 1 ? 'first' : 'second'} .ceph file
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className={accent.button}
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload className="h-4 w-4 mr-2" />
+                Choose File
+              </Button>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".ceph"
+                onChange={(e) => handleFileUpload(e, fileNumber)}
+                className="hidden"
+              />
+            </>
+          )}
+        </CardContent>
+      </Card>
     )
   }
 
@@ -363,7 +378,7 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
         <div className="ml-4">
           <h1 className="text-xl font-bold text-white">Comparison Mode</h1>
           <p className="text-xs text-gray-400">
-            Upload two files (.ceph or images) to compare anatomical overlays
+            Upload two .ceph analyses (e.g. pre/post treatment) to compare overlays and measurements
           </p>
         </div>
       </header>
@@ -371,122 +386,16 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
       {/* Main Content */}
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-2xl space-y-8">
-          
-          {/* Upload Buttons */}
-          <div className="grid grid-cols-2 gap-6">
-            
-            {/* Ceph File 1 Upload */}
-            <Card className="bg-gray-900 border-gray-700">
-              <CardContent className="flex flex-col items-center justify-center p-8 text-center space-y-4">
-                {ceph1File ? (
-                  <>
-                    <div className="w-16 h-16 bg-red-600 rounded-lg flex items-center justify-center">
-                      <FileText className="h-8 w-8 text-white" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-medium text-white mb-1">File 1 Loaded</h3>
-                      <p className="text-sm text-gray-400">{ceph1File.file.name}</p>
-                      <p className="text-xs text-gray-500 mt-1">
-                        {ceph1File.isImageFile ? 'Image file' : `${ceph1File.points.length} points`}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCeph1File(null)}
-                      className="border-gray-600 bg-gray-800 text-gray-200 hover:bg-red-600 hover:text-white hover:border-red-500"
-                    >
-                      Remove File
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <div className="w-16 h-16 bg-red-600/20 border-2 border-red-500 border-dashed rounded-lg flex items-center justify-center">
-                      <Upload className="h-8 w-8 text-red-400" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-medium text-white mb-1">File 1</h3>
-                      <p className="text-sm text-gray-400">Upload first file (.ceph or image)</p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="border-red-500 bg-red-900/20 text-red-400 hover:bg-red-800/30 hover:text-red-300 hover:border-red-400"
-                      onClick={() => ceph1InputRef.current?.click()}
-                    >
-                      <Upload className="h-4 w-4 mr-2" />
-                      Choose File
-                    </Button>
-                    <input
-                      ref={ceph1InputRef}
-                      type="file"
-                      accept=".ceph,image/*,.tif,.tiff,.jpg,.jpeg"
-                      onChange={(e) => handleFileUpload(e, 1)}
-                      className="hidden"
-                    />
-                  </>
-                )}
-              </CardContent>
-            </Card>
 
-            {/* Ceph File 2 Upload */}
-            <Card className="bg-gray-900 border-gray-700">
-              <CardContent className="flex flex-col items-center justify-center p-8 text-center space-y-4">
-                {ceph2File ? (
-                  <>
-                    <div className="w-16 h-16 bg-blue-600 rounded-lg flex items-center justify-center">
-                      <FileText className="h-8 w-8 text-white" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-medium text-white mb-1">File 2 Loaded</h3>
-                      <p className="text-sm text-gray-400">{ceph2File.file.name}</p>
-                      <p className="text-xs text-gray-500 mt-1">
-                        {ceph2File.isImageFile ? 'Image file' : `${ceph2File.points.length} points`}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCeph2File(null)}
-                      className="border-gray-600 bg-gray-800 text-gray-200 hover:bg-red-600 hover:text-white hover:border-red-500"
-                    >
-                      Remove File
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <div className="w-16 h-16 bg-blue-600/20 border-2 border-blue-500 border-dashed rounded-lg flex items-center justify-center">
-                      <Upload className="h-8 w-8 text-blue-400" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-medium text-white mb-1">File 2</h3>
-                      <p className="text-sm text-gray-400">Upload second file (.ceph or image)</p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="border-blue-500 bg-blue-900/20 text-blue-400 hover:bg-blue-800/30 hover:text-blue-300 hover:border-blue-400"
-                      onClick={() => ceph2InputRef.current?.click()}
-                    >
-                      <Upload className="h-4 w-4 mr-2" />
-                      Choose File
-                    </Button>
-                    <input
-                      ref={ceph2InputRef}
-                      type="file"
-                      accept=".ceph,image/*,.tif,.tiff,.jpg,.jpeg"
-                      onChange={(e) => handleFileUpload(e, 2)}
-                      className="hidden"
-                    />
-                  </>
-                )}
-              </CardContent>
-            </Card>
+          {/* Upload Cards */}
+          <div className="grid grid-cols-2 gap-6">
+            {uploadCard(1)}
+            {uploadCard(2)}
           </div>
 
           {/* Status Text */}
           <div className="text-center">
-            <p className={`text-sm ${getStatusColor()}`}>
+            <p className={`text-sm ${ceph1File && ceph2File ? 'text-green-400' : 'text-gray-400'}`}>
               {getStatusText()}
             </p>
           </div>
@@ -495,7 +404,7 @@ export function ComparisonPage({ onBack }: ComparisonPageProps) {
           {ceph1File && ceph2File && (
             <div className="text-center">
               <Button
-                onClick={startComparison}
+                onClick={() => setShowComparison(true)}
                 size="lg"
                 className="bg-green-600 hover:bg-green-700 text-white border-green-600 px-8 py-3"
               >

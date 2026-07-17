@@ -15,20 +15,6 @@ import { isEmbedded } from '@/lib/embed'
 import { trackImageUpload } from '@/lib/analytics'
 import { FILE_SIZE_LIMITS, ERROR_MESSAGES, FILE_SIGNATURES } from '@/lib/constants'
 
-declare global {
-  interface Window {
-    electronAPI?: {
-      showOpenDialog: (options: {
-        title: string
-        defaultPath?: string
-        filters: { name: string; extensions: string[] }[]
-        properties: string[]
-      }) => Promise<{ canceled: boolean; filePaths: string[] }>
-      isElectron: boolean
-    }
-  }
-}
-
 /**
  * Validates file signature (magic bytes) to ensure file is actually the claimed type
  */

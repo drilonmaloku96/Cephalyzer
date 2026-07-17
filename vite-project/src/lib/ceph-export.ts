@@ -282,6 +282,7 @@ interface CephExportData {
     value?: number
     visible: boolean
     isCustom?: boolean
+    isFreehand?: boolean
     standardValue?: number
     standardDeviation?: number
   }>
@@ -470,7 +471,8 @@ async function buildCephJson(fileName: string): Promise<string> {
         name: line.name,
         pointIds: line.pointIds,
         visible: line.visible,
-        color: line.color
+        color: line.color,
+        extendedMode: line.extendedMode
       })),
       angles: angles.map(angle => ({
         id: angle.id,
@@ -496,6 +498,7 @@ async function buildCephJson(fileName: string): Promise<string> {
         value: distance.value,
         visible: distance.visible,
         isCustom: distance.isCustom || false,
+        isFreehand: distance.isFreehand || false,
         standardValue: distance.standardValue,
         standardDeviation: distance.standardDeviation
       })),

@@ -127,7 +127,11 @@ export interface DistancesState {
 }
 
 export interface DistancesActions {
-  addDistance: (distance: Omit<Distance, 'id'>) => void
+  addDistance: (distance: Omit<Distance, 'id'>) => string
+  addFreehandMeasurement: (
+    p1: { x: number; y: number },
+    p2: { x: number; y: number }
+  ) => string | null
   updateDistance: (id: string, updates: Partial<Distance>) => void
   removeDistance: (id: string) => void
   setSelectedDistance: (id: string | null) => void
@@ -171,6 +175,12 @@ export interface UIState {
   harmonyBoxOrangeLineOffset: number
   anatomicalOverlayVisible: boolean
   scrollWheelZoom: boolean
+  /** Measurement name whose defining geometry is highlighted on the canvas */
+  highlightedMeasurement: string | null
+  /** Freehand measure-distance tool: active toggle, first-click coords, distance awaiting a name */
+  measureToolActive: boolean
+  pendingFreehandStart: { x: number; y: number } | null
+  namingFreehandDistanceId: string | null
   individualOverlayVisibility: {
     nasalFloor: boolean
     cranialBase: boolean
@@ -192,6 +202,10 @@ export interface UIActions {
   setHarmonyBoxOrangeLineOffset: (offset: number) => void
   toggleAnatomicalOverlay: () => void
   toggleScrollWheelZoom: () => void
+  setHighlightedMeasurement: (name: string | null) => void
+  setMeasureToolActive: (active: boolean) => void
+  setPendingFreehandStart: (start: { x: number; y: number } | null) => void
+  setNamingFreehandDistanceId: (id: string | null) => void
   setIndividualOverlayVisibility: (
     overlay: keyof UIState['individualOverlayVisibility'],
     visible: boolean

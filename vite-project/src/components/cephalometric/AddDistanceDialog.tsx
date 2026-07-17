@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Plus, Ruler } from 'lucide-react'
+import { toast } from 'sonner'
 import { useCephalometricStore } from '@/stores/cephalometric'
 
 export function AddDistanceDialog() {
@@ -20,28 +21,45 @@ export function AddDistanceDialog() {
   const [standardValue, setStandardValue] = useState(0)
   const [standardDeviation, setStandardDeviation] = useState(0)
 
-  const { 
-    getPointsForCurrentImage, 
-    lines, 
-    addDistance, 
+  const {
+    getPointsForCurrentImage,
+    lines,
+    distances,
+    angles,
+    addDistance,
     calculateDistanceMeasurement,
     templates,
     defaultTemplateId,
     updateTemplate
   } = useCephalometricStore()
 
-  const currentImagePoints = getPointsForCurrentImage()
+  // Freehand endpoints are per-measurement patient data — not selectable landmarks
+  const currentImagePoints = getPointsForCurrentImage().filter(p => p.type !== 'freehand')
 
   const handleSubmit = () => {
     if (!name.trim()) return
 
+    // Names are the lookup key for standards, descriptions and template
+    // wiring (shared across angles and distances) — duplicates corrupt them.
+    const trimmedName = name.trim()
+    if (
+      distances.some(d => d.name === trimmedName) ||
+      angles.some(a => a.name === trimmedName)
+    ) {
+      toast.error(`A measurement named "${trimmedName}" already exists`, {
+        description: 'Measurement names must be unique — choose a different name.'
+      })
+      return
+    }
+
     const distanceData: any = {
-      name: name.trim(),
+      name: trimmedName,
       description: description.trim(),
       type: distanceType,
       visible: true,
       isCustom: true,
-      standardValue: standardValue > 0 ? standardValue : undefined
+      standardValue: standardValue > 0 ? standardValue : undefined,
+      standardDeviation: standardDeviation > 0 ? standardDeviation : undefined
     }
 
     if (distanceType === 'point_point') {
@@ -64,34 +82,21 @@ export function AddDistanceDialog() {
     }
 
     try {
-      addDistance(distanceData)
-      
-      // Calculate the distance value immediately using the name to find it
-      setTimeout(() => {
-        try {
-          const allDistances = useCephalometricStore.getState().distances
-          const newDistance = allDistances.find(d => d.name === name.trim() && d.isCustom)
-          if (newDistance) {
-            calculateDistanceMeasurement(newDistance.id)
-            
-            // Add to template if standard values are provided
-            if (standardValue > 0 && defaultTemplateId) {
-              const template = templates.find(t => t.id === defaultTemplateId)
-              if (template) {
-                const updatedStandards = {
-                  ...template.analysisStandards,
-                  [name.trim()]: { value: standardValue, deviation: standardDeviation }
-                }
-                updateTemplate(defaultTemplateId, { analysisStandards: updatedStandards })
-              }
-            }
-          } else {
-            console.error('Could not find newly created distance:', name.trim())
+      // Zustand set() is synchronous — act on the returned id directly
+      const newDistanceId = addDistance(distanceData)
+      calculateDistanceMeasurement(newDistanceId)
+
+      // Add to template standards if standard values are provided
+      if (standardValue > 0 && defaultTemplateId) {
+        const template = templates.find(t => t.id === defaultTemplateId)
+        if (template) {
+          const updatedStandards = {
+            ...template.analysisStandards,
+            [trimmedName]: { value: standardValue, deviation: standardDeviation }
           }
-        } catch (error) {
-          console.error('Error calculating distance:', error)
+          updateTemplate(defaultTemplateId, { analysisStandards: updatedStandards })
         }
-      }, 200)
+      }
     } catch (error) {
       console.error('Error adding distance:', error)
       return

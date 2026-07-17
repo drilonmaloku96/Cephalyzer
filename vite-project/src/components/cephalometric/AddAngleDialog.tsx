@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Plus, Triangle } from 'lucide-react'
+import { toast } from 'sonner'
 import { useCephalometricStore } from '@/stores/cephalometric'
 
 export function AddAngleDialog() {
@@ -16,9 +17,11 @@ export function AddAngleDialog() {
   const [standardValue, setStandardValue] = useState(0)
   const [standardDeviation, setStandardDeviation] = useState(0)
 
-  const { 
-    lines, 
-    addAngle, 
+  const {
+    lines,
+    angles,
+    distances,
+    addAngle,
     calculateAngle,
     templates,
     defaultTemplateId,
@@ -33,6 +36,19 @@ export function AddAngleDialog() {
     // Basic validation
     if (!name.trim()) {
       alert('Please enter a name for the angle')
+      return
+    }
+
+    // Names are the lookup key for standards, descriptions and template
+    // wiring (shared across angles and distances) — duplicates corrupt them.
+    const trimmedName = name.trim()
+    if (
+      angles.some(a => a.name === trimmedName) ||
+      distances.some(d => d.name === trimmedName)
+    ) {
+      toast.error(`A measurement named "${trimmedName}" already exists`, {
+        description: 'Measurement names must be unique — choose a different name.'
+      })
       return
     }
 

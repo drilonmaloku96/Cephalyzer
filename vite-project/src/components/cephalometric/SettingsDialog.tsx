@@ -14,20 +14,6 @@ import {
 import { Settings, FolderOpen } from 'lucide-react'
 import { useCephalometricStore } from '@/stores/cephalometric'
 
-declare global {
-  interface Window {
-    electronAPI?: {
-      showOpenDialog: (options: {
-        title: string
-        defaultPath?: string
-        filters: { name: string; extensions: string[] }[]
-        properties: string[]
-      }) => Promise<{ canceled: boolean; filePaths: string[] }>
-      isElectron: boolean
-    }
-  }
-}
-
 export function SettingsDialog() {
   const { 
     getDefaultUploadPath, 

@@ -5,7 +5,7 @@ const pointSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(100),
   description: z.string().optional(),
-  type: z.enum(['standard', 'intersection', 'reference', 'soft_tissue']),
+  type: z.enum(['standard', 'intersection', 'reference', 'soft_tissue', 'freehand']),
   x: z.number(),
   y: z.number(),
   visible: z.boolean(),
@@ -55,6 +55,8 @@ const distanceSchema = z.object({
   value: z.number().optional(),
   visible: z.boolean(),
   isCustom: z.boolean().optional(),
+  // zod strips unknown keys on parse — isFreehand must be declared or it is silently dropped
+  isFreehand: z.boolean().optional(),
   standardValue: z.number().optional(),
   standardDeviation: z.number().optional()
 })

@@ -367,6 +367,55 @@ export const measurementPointsExist = (measurementName: string, points: Point[])
   }
 }
 
+// ── Measurement geometry (for on-canvas highlighting) ────────────────────────
+
+export interface MeasurementGeometry {
+  /** Landmark-name pairs drawn as the measurement's defining segments */
+  segments: Array<[string, string]>
+  /** Landmark carrying the angle arc — first name of each segment pair — for vertex angles */
+  vertex?: string
+  /** Perpendicular drop rendered from a landmark onto the line through two others */
+  perpendicular?: { from: string; to: [string, string] }
+  /** A reference line drawn solid between two landmarks, dash-extended to reach
+   *  any `reach` point (a projection/foot lying on the line) that falls outside it */
+  referenceLine?: { line: [string, string]; reach: string[] }
+}
+
+/**
+ * Visual composition of every named measurement, matching the calculations in
+ * calculateCephalometricAngle / calculateSpecificDistance 1:1 — used to
+ * highlight on the canvas how a clicked measurement is constructed. Keep in
+ * sync when adding or changing a measurement.
+ */
+export const MEASUREMENT_GEOMETRY: Record<string, MeasurementGeometry> = {
+  'SNA': { segments: [['N', 'S'], ['N', 'A']], vertex: 'N' },
+  'SNB': { segments: [['N', 'S'], ['N', 'B']], vertex: 'N' },
+  'ANB': { segments: [['N', 'A'], ['N', 'B']], vertex: 'N' },
+  'SNPg': { segments: [['N', 'S'], ['N', 'Pog']], vertex: 'N' },
+  'NS-Ba': { segments: [['S', 'N'], ['S', 'Ba']], vertex: 'S' },
+  'NSBa': { segments: [['S', 'N'], ['S', 'Ba']], vertex: 'S' },
+  'Gn-Go-Ar': { segments: [['Go', 'Gn'], ['Go', 'Ar']], vertex: 'Go' },
+  'ML-NSL': { segments: [['T2', 'Me'], ['N', 'S']] },
+  'NL-NSL': { segments: [['Spa', 'Spp'], ['N', 'S']] },
+  'ML-NL': { segments: [['T2', 'Me'], ['Spa', 'Spp']] },
+  'H-Winkel': { segments: [["Pog'", 'Ls'], ["Pog'", "N'"]], vertex: "Pog'" },
+  'Nasolabialwinkel': { segments: [['Sn', 'Prn'], ['Sn', 'Ls']], vertex: 'Sn' },
+  'Interinzisalwinkel': { segments: [['OK Ap1', 'OK IS1'], ['UK AP1', 'UK IS1']] },
+  '1er-NA': { segments: [['OK Ap1', 'OK IS1'], ['N', 'A']] },
+  '1er-NB': { segments: [['UK AP1', 'UK IS1'], ['N', 'B']] },
+  "G'-Sn-Pog'": { segments: [['Sn', "G'"], ['Sn', "Pog'"]], vertex: 'Sn' },
+  'Mentolabial Angle': { segments: [['Infralabiale', 'Li'], ['Infralabiale', "Pog'"]], vertex: 'Infralabiale' },
+  // OA/OB are the projections of A/B onto the occlusal plane; the A→OA and
+  // B→OB legs visualise that construction alongside the measured OA–OB span
+  'Wits': {
+    segments: [['OA', 'OB'], ['A', 'OA'], ['B', 'OB']],
+    referenceLine: { line: ['LM Cusp', 'UK IS1'], reach: ['OA', 'OB'] }
+  },
+  '1er-NA (mm)': { segments: [['N', 'A']], perpendicular: { from: 'OK IS1', to: ['N', 'A'] } },
+  '1er-NB (mm)': { segments: [['N', 'B']], perpendicular: { from: 'UK IS1', to: ['N', 'B'] } },
+  'Kinngrübchen-NB (mm)': { segments: [['N', 'B']], perpendicular: { from: 'Pog', to: ['N', 'B'] } }
+}
+
 // ── Linear measurements ──────────────────────────────────────────────────────
 
 /**

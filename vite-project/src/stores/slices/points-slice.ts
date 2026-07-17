@@ -48,7 +48,9 @@ export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
         // Sync pointsVisible when individual point visibility changes
         const pointsVisible =
           'visible' in updates
-            ? updatedPoints.some((p) => p.visible && p.type !== 'soft_tissue')
+            ? updatedPoints.some(
+                (p) => p.visible && p.type !== 'soft_tissue' && p.type !== 'freehand'
+              )
             : state.pointsVisible
         return {
           points: updatedPoints,
@@ -72,7 +74,9 @@ export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
         // Sync pointsVisible when individual point visibility changes
         const pointsVisible =
           'visible' in updates
-            ? updatedPoints.some((p) => p.visible && p.type !== 'soft_tissue')
+            ? updatedPoints.some(
+                (p) => p.visible && p.type !== 'soft_tissue' && p.type !== 'freehand'
+              )
             : state.pointsVisible
         return {
           points: updatedPoints,
@@ -158,13 +162,23 @@ export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
 
   clearAllPoints: () =>
     set((state) => ({
+      // Template landmarks reset to unplaced; freehand points are deleted outright —
+      // at (-1,-1) they would be picked up by the auto placement sequence
       points: state.currentImage
-        ? state.points.map((point) =>
-            point.imageId === state.currentImage?.id
-              ? { ...point, x: -1, y: -1 }
-              : point
-          )
+        ? state.points
+            .filter(
+              (point) =>
+                !(point.imageId === state.currentImage?.id && point.type === 'freehand')
+            )
+            .map((point) =>
+              point.imageId === state.currentImage?.id
+                ? { ...point, x: -1, y: -1 }
+                : point
+            )
         : state.points,
+      distances: state.currentImage
+        ? state.distances.filter((d) => !d.isFreehand)
+        : state.distances,
       selectedPointId: null,
       isPlacingPoint: false,
       isPlacingSequence: false,
@@ -181,8 +195,9 @@ export const createPointsSlice: StateCreator<PointsState & PointsActions> = (
       const newVisible = !state.pointsVisible
       return {
         pointsVisible: newVisible,
+        // Freehand endpoints follow their distance's visibility, not the landmark toggle
         points: state.points.map((p) =>
-          p.type === 'soft_tissue' ? p : { ...p, visible: newVisible }
+          p.type === 'soft_tissue' || p.type === 'freehand' ? p : { ...p, visible: newVisible }
         )
       }
     }),

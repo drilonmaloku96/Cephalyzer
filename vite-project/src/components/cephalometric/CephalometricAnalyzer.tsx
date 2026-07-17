@@ -37,12 +37,13 @@ import { LeftSidebar } from './LeftSidebar'
 import { Analysis } from './Analysis'
 import { TemplateManager } from './TemplateManager'
 import { ExportDialog } from './ExportDialog'
-import { LoadDialog } from './LoadDialog'
+import { LoadCephButton } from './LoadDialog'
 import { FloatingPointIndicator } from './FloatingPointIndicator'
 import { HarmonyBox } from './HarmonyBox'
 import { SettingsDialog } from './SettingsDialog'
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { ComparisonPage } from './ComparisonPage'
+import { TemplateEditorPage } from './TemplateEditorPage'
 import { AutoSaveIndicator } from '@/components/AutoSaveIndicator'
 import { startAutoSave } from '@/lib/store-autosave'
 import { saveCephToParent } from '@/lib/ceph-export'
@@ -74,6 +75,7 @@ export function CephalometricAnalyzer() {
   const [showUpload, setShowUpload] = useState(!currentImage)
   const [allSectionsCollapsed, setAllSectionsCollapsed] = useState(false)
   const [showComparisonPage, setShowComparisonPage] = useState(false)
+  const [showTemplateEditor, setShowTemplateEditor] = useState(false)
   const [rightSidebarVisible, setRightSidebarVisible] = useState(true)
   const currentImagePoints = getPointsForCurrentImage()
 
@@ -182,7 +184,7 @@ export function CephalometricAnalyzer() {
   // Auto-start placement sequence when there are unplaced points (works even when right sidebar is hidden)
   useEffect(() => {
     const unplacedPoints = currentImagePoints.filter(p =>
-      (p.x < 0 || p.y < 0) && p.type !== 'intersection'
+      (p.x < 0 || p.y < 0) && p.type !== 'intersection' && p.type !== 'freehand'
     )
     if (unplacedPoints.length > 0 && !isPlacingSequence && !isPlacingPoint && currentImage && !isLoadingCephFile) {
       startPlacementSequence()
@@ -220,6 +222,11 @@ export function CephalometricAnalyzer() {
   // If comparison page is open, render it instead of the main app
   if (showComparisonPage) {
     return <ComparisonPage onBack={() => setShowComparisonPage(false)} />
+  }
+
+  // If the template editor is open, render it instead of the main app
+  if (showTemplateEditor) {
+    return <TemplateEditorPage onBack={() => setShowTemplateEditor(false)} />
   }
 
   return (
@@ -295,7 +302,7 @@ export function CephalometricAnalyzer() {
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            {!embedded && <LoadDialog />}
+            {!embedded && <LoadCephButton />}
             {currentImage && (
               <>
                 {!embedded && (
@@ -441,6 +448,7 @@ export function CephalometricAnalyzer() {
                       <ConfigurationTabs
                         allSectionsCollapsed={allSectionsCollapsed}
                         onToggleAllSections={setAllSectionsCollapsed}
+                        onOpenTemplateEditor={() => setShowTemplateEditor(true)}
                       />
                     </div>
                   </div>

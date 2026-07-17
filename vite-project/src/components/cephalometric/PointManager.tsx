@@ -69,7 +69,12 @@ export function PointManager() {
   const handleDrop = (e: React.DragEvent, index: number) => {
     e.preventDefault()
     if (dragIndex !== null && dragIndex !== index && currentImage) {
-      reorderPoints(currentImage.id, dragIndex, index)
+      // Translate list indices to store image-point indices (freehand points are hidden here)
+      const fromIndex = allImagePoints.indexOf(currentImagePoints[dragIndex])
+      const toIndex = allImagePoints.indexOf(currentImagePoints[index])
+      if (fromIndex >= 0 && toIndex >= 0) {
+        reorderPoints(currentImage.id, fromIndex, toIndex)
+      }
     }
     setDragIndex(null)
     setDragOverIndex(null)
@@ -87,18 +92,30 @@ export function PointManager() {
   const [selectedIntersectionPoint, setSelectedIntersectionPoint] = useState('')
   const [selectedIntersectionLine, setSelectedIntersectionLine] = useState('')
 
-  const currentImagePoints = getPointsForCurrentImage()
+  // Freehand measure-tool endpoints are managed via their distance, not this list
+  const allImagePoints = getPointsForCurrentImage()
+  const currentImagePoints = allImagePoints.filter((p: Point) => p.type !== 'freehand')
 
   const handleAddPoint = () => {
     if (!currentImage || !newPointName.trim()) return
-    
+
+    // Point names are the lookup key for every measurement and for template
+    // line/angle/distance wiring — duplicates make those lookups ambiguous.
+    const trimmedName = newPointName.trim()
+    if (allImagePoints.some((p: Point) => p.name === trimmedName)) {
+      toast.error(`A point named "${trimmedName}" already exists`, {
+        description: 'Point names must be unique — choose a different name.'
+      })
+      return
+    }
+
     if (newPointType === 'intersection') {
       handleCreateIntersectionPoint()
       return
     }
-    
+
     const point: Omit<Point, 'id'> = {
-      name: newPointName.trim(),
+      name: trimmedName,
       description: newPointDescription.trim() || undefined,
       x: -1, // Use -1 to indicate unplaced point
       y: -1,
@@ -191,6 +208,16 @@ export function PointManager() {
       if (original && original.name !== newName && PROTECTED_LANDMARK_NAMES.has(newName)) {
         toast.error(`"${newName}" is a reserved landmark name`, {
           description: 'Choose a different name to avoid corrupting the standard measurements.'
+        })
+        return
+      }
+      if (
+        original &&
+        original.name !== newName &&
+        allImagePoints.some((p: Point) => p.name === newName && p.id !== editingPointId)
+      ) {
+        toast.error(`A point named "${newName}" already exists`, {
+          description: 'Point names must be unique — choose a different name.'
         })
         return
       }

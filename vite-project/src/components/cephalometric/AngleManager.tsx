@@ -20,7 +20,8 @@ export function AngleManager() {
     updateAngle,
     removeAngle,
     calculateAngle,
-    getLineById
+    getLineById,
+    getPointById
   } = useCephalometricStore()
 
 
@@ -33,10 +34,17 @@ export function AngleManager() {
   }
 
   const getAngleDescription = (angle: any) => {
+    // Default angles store landmark/line *names* in their id fields (the engine
+    // resolves them by name), so fall back to the raw value when lookup fails.
+    if (angle.type === 'three_point' && angle.pointIds) {
+      return angle.pointIds
+        .map((id: string) => getPointById(id)?.name || id)
+        .join(' – ')
+    }
     if (angle.lineIds) {
       const l1 = getLineById(angle.lineIds[0])
       const l2 = getLineById(angle.lineIds[1])
-      return `${l1?.name || 'Unknown'} ∩ ${l2?.name || 'Unknown'}`
+      return `${l1?.name || angle.lineIds[0] || 'Unknown'} ∩ ${l2?.name || angle.lineIds[1] || 'Unknown'}`
     }
     return 'Unknown'
   }

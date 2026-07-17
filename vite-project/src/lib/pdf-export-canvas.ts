@@ -4,7 +4,7 @@ import { drawAnatomicalOverlaysOnCanvas } from './pdf-anatomical-overlays'
 // Helper function to create a clean canvas for PDF export
 export function createExportCanvas(): Promise<HTMLCanvasElement | null> {
   const state = useCephalometricStore.getState()
-  const { currentImage, getPointsForCurrentImage, softTissueVisible, lines, anatomicalOverlayVisible, individualOverlayVisibility } = state
+  const { currentImage, getPointsForCurrentImage, softTissueVisible, lines, distances, referenceScale, anatomicalOverlayVisible, individualOverlayVisibility } = state
   
   if (!currentImage) return Promise.resolve(null)
   
@@ -172,6 +172,7 @@ export function createExportCanvas(): Promise<HTMLCanvasElement | null> {
       currentImagePoints.forEach(point => {
         if (!point.visible || point.x < 0 || point.y < 0) return
         if (point.type === 'soft_tissue') return // Skip soft tissue points
+        if (point.type === 'freehand') return // Drawn by the freehand-distance pass below
         
         const canvasPos = imageToCanvas(point.x, point.y)
         const radius = 2 // Very small radius
@@ -192,6 +193,48 @@ export function createExportCanvas(): Promise<HTMLCanvasElement | null> {
         ctx.stroke()
       })
       
+      // Draw freehand distance measurements (segment + endpoints + name/value label)
+      distances.forEach(distance => {
+        if (!distance.isFreehand || !distance.visible || !distance.pointIds) return
+        const p1 = currentImagePoints.find(p => p.id === distance.pointIds![0])
+        const p2 = currentImagePoints.find(p => p.id === distance.pointIds![1])
+        if (!p1 || !p2 || p1.x < 0 || p1.y < 0 || p2.x < 0 || p2.y < 0) return
+
+        const canvasP1 = imageToCanvas(p1.x, p1.y)
+        const canvasP2 = imageToCanvas(p2.x, p2.y)
+
+        ctx.strokeStyle = '#059669' // emerald-600 — matches the on-screen freehand accent
+        ctx.lineWidth = 1.5
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.moveTo(canvasP1.x, canvasP1.y)
+        ctx.lineTo(canvasP2.x, canvasP2.y)
+        ctx.stroke()
+
+        ctx.fillStyle = '#059669'
+        ;[canvasP1, canvasP2].forEach(c => {
+          ctx.beginPath()
+          ctx.arc(c.x, c.y, 2.5, 0, 2 * Math.PI)
+          ctx.fill()
+        })
+
+        // Name + value label at the midpoint; mm only via the IP1/IP2 scale —
+        // uncalibrated shows no number at all
+        const pixelLength = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+        const label = referenceScale
+          ? `${distance.name} · ${(pixelLength / referenceScale.scaleFactor).toFixed(1)} mm`
+          : distance.name
+        ctx.font = '600 11px Helvetica, Arial, sans-serif'
+        ctx.textAlign = 'center'
+        const midX = (canvasP1.x + canvasP2.x) / 2
+        const midY = (canvasP1.y + canvasP2.y) / 2 - 8
+        const tw = ctx.measureText(label).width
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)'
+        ctx.fillRect(midX - tw / 2 - 3, midY - 11, tw + 6, 14)
+        ctx.fillStyle = '#065f46'
+        ctx.fillText(label, midX, midY)
+      })
+
       // Draw anatomical overlays if enabled in the app
       if (anatomicalOverlayVisible) {
         drawAnatomicalOverlaysOnCanvas(ctx, currentImagePoints, canvas, currentImage, individualOverlayVisibility, imageToCanvas)

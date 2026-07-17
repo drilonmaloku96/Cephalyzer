@@ -30,3 +30,6 @@ pnpm-debug.log*
 release/
 vite-project/dist-electron/
 vite-project/release/
+
+# Claude Code local (per-machine) settings
+.claude/settings.local.json

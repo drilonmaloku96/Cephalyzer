@@ -4,6 +4,7 @@ export interface ElectronAPI {
   showOpenDialog: (options: any) => Promise<{ canceled: boolean; filePaths: string[] }>;
   writeFile: (filePath: string, data: string) => Promise<{ success: boolean; error?: string }>;
   writeBinaryFile: (filePath: string, base64Data: string) => Promise<{ success: boolean; error?: string }>;
+  openFile: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   
   // Menu event listeners
   onMenuSave: (callback: () => void) => void;

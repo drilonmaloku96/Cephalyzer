@@ -285,17 +285,184 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
 
       console.log('Step 5: Created', templateLines.length, 'lines')
 
+      // Restore the template's angles/distances: standard clinical measurements keep
+      // the engine wiring from the defaults (name-based lookups) with the template's
+      // standards/visibility applied; custom ones are reconstructed by resolving their
+      // stored point/line names against the freshly created points/lines. Templates
+      // without saved angles/distances (legacy v1) fall back to the full defaults.
+      const defaultAngles = createDefaultAngles()
+      const templateAngles: Angle[] =
+        template.angles && template.angles.length > 0
+          ? template.angles.flatMap((angleTemplate): Angle[] => {
+              const defaultMatch = defaultAngles.find((d) => d.name === angleTemplate.name)
+              if (!angleTemplate.isCustom && defaultMatch) {
+                return [
+                  {
+                    ...defaultMatch,
+                    visible: angleTemplate.visible ?? defaultMatch.visible,
+                    standardValue: angleTemplate.standardValue ?? defaultMatch.standardValue,
+                    standardDeviation:
+                      angleTemplate.standardDeviation ?? defaultMatch.standardDeviation
+                  }
+                ]
+              }
+              if (angleTemplate.type === 'line_line' && angleTemplate.lineNames) {
+                const line1 = templateLines.find((l) => l.name === angleTemplate.lineNames![0])
+                const line2 = templateLines.find((l) => l.name === angleTemplate.lineNames![1])
+                if (line1 && line2) {
+                  return [
+                    {
+                      id: generateId(),
+                      name: angleTemplate.name,
+                      description: angleTemplate.description || '',
+                      type: 'line_line',
+                      lineIds: [line1.id, line2.id],
+                      visible: angleTemplate.visible ?? true,
+                      isCustom: true,
+                      value: 0,
+                      standardValue: angleTemplate.standardValue,
+                      standardDeviation: angleTemplate.standardDeviation
+                    }
+                  ]
+                }
+              }
+              if (angleTemplate.type === 'three_point' && angleTemplate.pointNames) {
+                const [p1, p2, p3] = angleTemplate.pointNames.map((n) =>
+                  templatePoints.find((p) => p.name === n)
+                )
+                if (p1 && p2 && p3) {
+                  return [
+                    {
+                      id: generateId(),
+                      name: angleTemplate.name,
+                      description: angleTemplate.description || '',
+                      type: 'three_point',
+                      pointIds: [p1.id, p2.id, p3.id],
+                      visible: angleTemplate.visible ?? true,
+                      isCustom: true,
+                      value: 0,
+                      standardValue: angleTemplate.standardValue,
+                      standardDeviation: angleTemplate.standardDeviation
+                    }
+                  ]
+                }
+              }
+              // Legacy non-custom entries without stored names (e.g. the standard
+              // template's vestigial soft-tissue angles) have nothing to reconstruct
+              // — skipping them silently matches the pre-restore behavior.
+              if (angleTemplate.isCustom || angleTemplate.pointNames || angleTemplate.lineNames) {
+                console.warn(
+                  `⚠️ Template angle "${angleTemplate.name}" could not be restored (missing points/lines)`
+                )
+              }
+              return []
+            })
+          : defaultAngles
+
+      const defaultDistances = createDefaultDistances()
+      const templateDistances: Distance[] =
+        template.distances && template.distances.length > 0
+          ? template.distances.flatMap((distanceTemplate): Distance[] => {
+              const defaultMatch = defaultDistances.find(
+                (d) => d.name === distanceTemplate.name
+              )
+              if (!distanceTemplate.isCustom && defaultMatch) {
+                return [
+                  {
+                    ...defaultMatch,
+                    visible: distanceTemplate.visible ?? defaultMatch.visible,
+                    standardValue:
+                      distanceTemplate.standardValue ?? defaultMatch.standardValue,
+                    standardDeviation:
+                      distanceTemplate.standardDeviation ?? defaultMatch.standardDeviation
+                  }
+                ]
+              }
+              if (distanceTemplate.type === 'point_point' && distanceTemplate.pointNames) {
+                const p1 = templatePoints.find(
+                  (p) => p.name === distanceTemplate.pointNames![0]
+                )
+                const p2 = templatePoints.find(
+                  (p) => p.name === distanceTemplate.pointNames![1]
+                )
+                if (p1 && p2) {
+                  return [
+                    {
+                      id: generateId(),
+                      name: distanceTemplate.name,
+                      description: distanceTemplate.description || '',
+                      type: 'point_point',
+                      pointIds: [p1.id, p2.id],
+                      visible: distanceTemplate.visible ?? true,
+                      isCustom: true,
+                      standardValue: distanceTemplate.standardValue,
+                      standardDeviation: distanceTemplate.standardDeviation
+                    }
+                  ]
+                }
+              }
+              if (
+                distanceTemplate.type === 'point_line' &&
+                distanceTemplate.pointName &&
+                distanceTemplate.lineName
+              ) {
+                const point = templatePoints.find((p) => p.name === distanceTemplate.pointName)
+                const line = templateLines.find((l) => l.name === distanceTemplate.lineName)
+                if (point && line) {
+                  return [
+                    {
+                      id: generateId(),
+                      name: distanceTemplate.name,
+                      description: distanceTemplate.description || '',
+                      type: 'point_line',
+                      pointId: point.id,
+                      lineId: line.id,
+                      visible: distanceTemplate.visible ?? true,
+                      isCustom: true,
+                      standardValue: distanceTemplate.standardValue,
+                      standardDeviation: distanceTemplate.standardDeviation
+                    }
+                  ]
+                }
+              }
+              // Same rule as angles: legacy entries without stored names are skipped silently
+              if (
+                distanceTemplate.isCustom ||
+                distanceTemplate.pointNames ||
+                distanceTemplate.pointName
+              ) {
+                console.warn(
+                  `⚠️ Template distance "${distanceTemplate.name}" could not be restored (missing points/lines)`
+                )
+              }
+              return []
+            })
+          : defaultDistances
+
       // Persist template choice to localStorage IMMEDIATELY (not inside setTimeout)
       if (typeof window !== 'undefined') {
         localStorage.setItem('lastUsedTemplateId', templateId)
       }
 
-      // Set template data with default angles and distances for cephalometric analysis
+      // Freehand measurements are patient data, not template config — they survive template switches.
       set({
-        points: templatePoints,
+        points: [
+          ...templatePoints,
+          ...state.points.filter(
+            (p) => p.imageId === state.currentImage?.id && p.type === 'freehand'
+          )
+        ],
         lines: templateLines,
-        angles: createDefaultAngles(), // Always include default angles
-        distances: createDefaultDistances(), // Always include default distances
+        angles: templateAngles,
+        distances: [
+          ...templateDistances,
+          ...state.distances.filter((d) => d.isFreehand)
+        ],
+        // Always replace standards/descriptions — keeping the previous template's
+        // values around would silently apply them to measurements this template
+        // never defined standards for.
+        standards: template.analysisStandards || {},
+        measurementDescriptions: template.measurementDescriptions || {},
         lastUsedTemplateId: templateId,
         defaultTemplateId: templateId,
         isConfigurationModified: false
@@ -357,22 +524,6 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
         // Recalculate intersection points
         get().recalculateIntersectionPoints()
 
-        // Load template standards and measurement descriptions into store
-        if (template.analysisStandards) {
-          console.log(
-            'Step 9a: Loading template standards...',
-            template.analysisStandards
-          )
-          set({ standards: template.analysisStandards })
-        }
-        if (template.measurementDescriptions) {
-          console.log(
-            'Step 9b: Loading template measurement descriptions...',
-            Object.keys(template.measurementDescriptions)
-          )
-          set({ measurementDescriptions: template.measurementDescriptions })
-        }
-
         console.log('Step 9: Recalculated intersection points - Template fully loaded!')
       } catch (error) {
         console.error('Error fixing intersection references:', error)
@@ -392,7 +543,18 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
       // Save to localStorage
       saveTemplatesToStorage(updatedTemplates)
 
-      return { templates: updatedTemplates }
+      // If the removed template was the active one, its id must not stay behind
+      // as the active/last-used pointer (it no longer exists).
+      const wasRemoved = updatedTemplates.length !== state.templates.length
+      const wasActive = wasRemoved && state.defaultTemplateId === id
+      if (wasActive && typeof window !== 'undefined') {
+        localStorage.removeItem('lastUsedTemplateId')
+      }
+
+      return {
+        templates: updatedTemplates,
+        ...(wasActive ? { defaultTemplateId: null, lastUsedTemplateId: null } : {})
+      }
     }),
 
   setDefaultTemplate: (templateId) => {
@@ -430,7 +592,8 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
       standards: prevState.standards,
       measurementDescriptions: prevState.measurementDescriptions,
       currentImage: prevState.currentImage,
-      images: prevState.images
+      images: prevState.images,
+      isConfigurationModified: prevState.isConfigurationModified
     }
 
     try {
@@ -553,56 +716,18 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
         lines.map((l) => `${l.name}: ${l.visible}`).join(', ')
       )
 
-      // Load angles
-      const rawAngles = data.angles as Angle[]
-      console.log('Raw angles from .ceph file:', rawAngles?.length || 0, 'angles')
-      if (rawAngles?.length > 0) {
-        console.log('First angle sample:', rawAngles[0])
-      }
+      // The file is authoritative for this viewing instance — load its angles and
+      // distances exactly as saved, with NO merging of the app's current defaults.
+      // Merging would show measurements that did not exist when the analysis was
+      // made (and resurrect ones deliberately deleted). Defaults are only the
+      // fallback for legacy files that lack the field entirely.
+      const rawAngles = data.angles as Angle[] | undefined
+      const angles: Angle[] = rawAngles ?? createDefaultAngles()
+      console.log('Loaded angles from .ceph file:', angles.length)
 
-      // If no angles in file, use default angles, otherwise merge with defaults
-      let angles: Angle[] = []
-      if (!rawAngles || rawAngles.length === 0) {
-        console.log('No angles in .ceph file, using defaults')
-        angles = createDefaultAngles()
-      } else {
-        // Merge loaded angles with defaults (in case new defaults were added)
-        const defaultAngles = createDefaultAngles()
-        const loadedAngleNames = rawAngles.map((a) => a.name)
-
-        // Keep loaded angles and add any missing defaults
-        angles = [
-          ...rawAngles,
-          ...defaultAngles.filter((a) => !loadedAngleNames.includes(a.name))
-        ]
-        console.log('Merged angles:', angles.length, 'total')
-      }
-
-      // Load distances
-      const rawDistances = data.distances as Distance[]
-      console.log(
-        'Raw distances from .ceph file:',
-        rawDistances?.length || 0,
-        'distances'
-      )
-
-      // If no distances in file, use default distances, otherwise merge with defaults
-      let distances: Distance[] = []
-      if (!rawDistances || rawDistances.length === 0) {
-        console.log('No distances in .ceph file, using defaults')
-        distances = createDefaultDistances()
-      } else {
-        // Merge loaded distances with defaults (in case new defaults were added)
-        const defaultDistances = createDefaultDistances()
-        const loadedDistanceNames = rawDistances.map((d) => d.name)
-
-        // Keep loaded distances and add any missing defaults
-        distances = [
-          ...rawDistances,
-          ...defaultDistances.filter((d) => !loadedDistanceNames.includes(d.name))
-        ]
-        console.log('Merged distances:', distances.length, 'total')
-      }
+      const rawDistances = data.distances as Distance[] | undefined
+      const distances: Distance[] = rawDistances ?? createDefaultDistances()
+      console.log('Loaded distances from .ceph file:', distances.length)
 
       // Load reference scale
       const referenceScale: ReferenceScale | null =
@@ -636,7 +761,12 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
         hasMeasurementDescriptions: Object.keys(loadedMeasurementDescriptions).length > 0
       })
 
-      // Update the store with all the loaded data (including measurement descriptions)
+      // Update the store with all the loaded data (including measurement descriptions).
+      // The file's configuration applies to THIS viewing instance only — it is never
+      // written back into the user's saved templates, and the normal default template
+      // takes over again on the next image (setCurrentImage auto-loads it).
+      // isConfigurationModified: no saved template should claim to be "Active" while
+      // the file's own configuration is on screen (also enables saving it as a template).
       set({
         points,
         lines,
@@ -647,22 +777,11 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
         patientName,
         measurementVisibility,
         standards: analysisStandards,
+        isConfigurationModified: true,
         ...(Object.keys(loadedMeasurementDescriptions).length > 0
           ? { measurementDescriptions: loadedMeasurementDescriptions }
           : {})
       })
-
-      // Apply analysis standards to current template if available
-      const currentState = get()
-      if (
-        currentState.defaultTemplateId &&
-        Object.keys(analysisStandards).length > 0
-      ) {
-        console.log('Applying loaded analysis standards to current template...')
-        currentState.updateTemplate(currentState.defaultTemplateId, {
-          analysisStandards
-        })
-      }
 
       // Verify the store was updated
       const finalState = get()
@@ -806,13 +925,16 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
           description: `Imported from .ceph file (${new Date().toLocaleDateString()})`,
           version: 2,
           createdAt: new Date(),
-          points: (cephPoints || []).map((p: Record<string, unknown>) => ({
-            name: p.name,
-            type: p.type,
-            visible: p.visible,
-            description: p.description || '',
-            intersectionData: p.intersectionData
-          })) as Omit<Point, 'id' | 'x' | 'y' | 'imageId'>[],
+          // Freehand measurements are patient data — never reconstructed into a template
+          points: (cephPoints || [])
+            .filter((p: Record<string, unknown>) => p.type !== 'freehand')
+            .map((p: Record<string, unknown>) => ({
+              name: p.name,
+              type: p.type,
+              visible: p.visible,
+              description: p.description || '',
+              intersectionData: p.intersectionData
+            })) as Omit<Point, 'id' | 'x' | 'y' | 'imageId'>[],
           lines: (cephLines || []).map((l: Record<string, unknown>) => {
             // Reconstruct pointNames from pointIds using the ceph file's points
             let pointNames: [string, string] = ['', '']
@@ -900,7 +1022,9 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
 
             return baseAngle
           }) as Template['angles'],
-          distances: (cephDistances || []).map((d: Record<string, unknown>) => {
+          distances: (cephDistances || [])
+            .filter((d: Record<string, unknown>) => !d.isFreehand)
+            .map((d: Record<string, unknown>) => {
             const baseDistance = {
               name: d.name,
               description: d.description || '',
@@ -1046,6 +1170,9 @@ export const createTemplatesSlice: StateCreator<TemplatesState & TemplatesAction
       standards: {},
       measurementDescriptions: {},
       measurementVisibility: {},
+      // IP1/IP2 were just reset to unplaced — a scale derived from their old
+      // positions is stale and would silently mis-scale every distance.
+      referenceScale: null,
       // Reset any loading states
       isLoadingCephFile: false
     })

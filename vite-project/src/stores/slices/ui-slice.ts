@@ -16,6 +16,10 @@ export const createUISlice: StateCreator<UIState & UIActions> = (set, get) => ({
   harmonyBoxOrangeLineOffset: 0,
   anatomicalOverlayVisible: false,
   scrollWheelZoom: localStorage.getItem('cephalyzer_scroll_wheel_zoom') !== 'false',
+  highlightedMeasurement: null,
+  measureToolActive: false,
+  pendingFreehandStart: null,
+  namingFreehandDistanceId: null,
   individualOverlayVisibility: {
     nasalFloor: true,
     cranialBase: true,
@@ -33,7 +37,7 @@ export const createUISlice: StateCreator<UIState & UIActions> = (set, get) => ({
     const state = get()
     const unplacedPoints = state
       .getPointsForCurrentImage()
-      .filter((p) => (p.x < 0 || p.y < 0) && p.type !== 'intersection')
+      .filter((p) => (p.x < 0 || p.y < 0) && p.type !== 'intersection' && p.type !== 'freehand')
     if (unplacedPoints.length > 0) {
       set({
         isPlacingSequence: true,
@@ -57,7 +61,7 @@ export const createUISlice: StateCreator<UIState & UIActions> = (set, get) => ({
     const state = get()
     const unplacedPoints = state
       .getPointsForCurrentImage()
-      .filter((p) => (p.x < 0 || p.y < 0) && p.type !== 'intersection')
+      .filter((p) => (p.x < 0 || p.y < 0) && p.type !== 'intersection' && p.type !== 'freehand')
 
     if (unplacedPoints.length > 0) {
       // Always select the first unplaced point (since list shrinks as we place points)
@@ -86,6 +90,19 @@ export const createUISlice: StateCreator<UIState & UIActions> = (set, get) => ({
     set((state) => ({
       anatomicalOverlayVisible: !state.anatomicalOverlayVisible
     })),
+
+  setHighlightedMeasurement: (name) => set({ highlightedMeasurement: name }),
+
+  setMeasureToolActive: (active) =>
+    set(
+      active
+        ? { measureToolActive: true, highlightedMeasurement: null }
+        : { measureToolActive: false, pendingFreehandStart: null }
+    ),
+
+  setPendingFreehandStart: (start) => set({ pendingFreehandStart: start }),
+
+  setNamingFreehandDistanceId: (id) => set({ namingFreehandDistanceId: id }),
 
   toggleScrollWheelZoom: () =>
     set((state) => {

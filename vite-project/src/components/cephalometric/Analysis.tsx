@@ -63,7 +63,9 @@ export function Analysis() {
     getMeasurementDescription,
     initializeDefaultDescriptions,
     standards,
-    setStandards
+    setStandards,
+    highlightedMeasurement,
+    setHighlightedMeasurement
   } = useCephalometricStore()
 
   const [editingStandard, setEditingStandard] = useState<string | null>(null)
@@ -626,25 +628,31 @@ export function Analysis() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-800/30">
-                {analysisResults.map((result, idx) => (
+                {analysisResults.map((result, idx) => {
+                  const isHighlighted = highlightedMeasurement === result.name
+                  return (
                   <tr
                     key={result.name}
-                    className={`hover:bg-gray-700/20 transition-colors ${
-                      idx % 2 === 0 ? 'bg-transparent' : 'bg-gray-800/15'
+                    onClick={() => setHighlightedMeasurement(isHighlighted ? null : result.name)}
+                    title={isHighlighted ? 'Click to clear the highlight' : 'Click to highlight this measurement on the image'}
+                    className={`cursor-pointer transition-colors ${
+                      isHighlighted
+                        ? 'bg-cyan-500/15 hover:bg-cyan-500/20'
+                        : `hover:bg-gray-700/20 ${idx % 2 === 0 ? 'bg-transparent' : 'bg-gray-800/15'}`
                     }`}
                   >
                     {/* Measurement Name */}
-                    <td className="text-left px-2 py-1.5">
+                    <td className={`text-left px-2 py-1.5 border-l-2 ${isHighlighted ? 'border-cyan-400' : 'border-transparent'}`}>
                       <div className="flex items-center gap-1.5 min-w-0">
                         <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${result.currentValue !== null ? getStatusDot(result.status) : 'bg-gray-600'}`} />
                         <div className="min-w-0 overflow-hidden">
-                          <div className="text-white font-medium truncate">{result.name}</div>
+                          <div className={`font-medium truncate ${isHighlighted ? 'text-cyan-300' : 'text-white'}`}>{result.name}</div>
                         </div>
                       </div>
                     </td>
 
                     {/* Standard Value */}
-                    <td className="text-center px-1 py-1.5">
+                    <td className="text-center px-1 py-1.5" onClick={(e) => e.stopPropagation()}>
                       {editingStandard === result.name ? (
                         <div className="space-y-1">
                           <Input
@@ -700,7 +708,7 @@ export function Analysis() {
                     </td>
 
                     {/* Actions */}
-                    <td className="text-right px-2 py-1.5">
+                    <td className="text-right px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-0.5">
                         <EditDescriptionDialog measurementName={result.name} />
                         <button
@@ -713,7 +721,8 @@ export function Analysis() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -740,7 +749,7 @@ export function Analysis() {
             <div className="w-2 h-2 rounded-full bg-red-400" />
             <span className="text-xs text-gray-500">Alert</span>
           </div>
-          <span className="text-xs text-gray-600 ml-auto">Click standard to edit</span>
+          <span className="text-xs text-gray-600 ml-auto">Click row to highlight · standard to edit</span>
         </div>
       </CardContent>
     </Card>

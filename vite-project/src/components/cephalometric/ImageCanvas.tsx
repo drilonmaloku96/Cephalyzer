@@ -1,12 +1,237 @@
 import { useCallback, useRef, useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Slider } from '@/components/ui/slider'
-import { Sun, Contrast, ZoomIn } from 'lucide-react'
+import { Sun, Contrast, ZoomIn, X, Ruler } from 'lucide-react'
 import { useCephalometricStore } from '@/stores/cephalometric'
-import { Point } from '@/types/cephalometric'
+import { Point, Line, Angle, Distance } from '@/types/cephalometric'
+import { MEASUREMENT_GEOMETRY } from '@/lib/measurement-calculations'
 import { AnatomicalOverlay } from './AnatomicalOverlay'
+import { NameDistanceDialog } from './NameDistanceDialog'
 
 type DragAdjustMode = 'brightness' | 'contrast' | 'zoom' | null
+
+// ── Measurement highlight (image-space geometry of the clicked analysis row) ──
+
+interface HighlightGeometry {
+  segments: Array<{ p1: Point; p2: Point }>
+  /** Vertex point the angle arc is drawn at (vertex angles only) */
+  vertex: Point | null
+  perpendicular: { from: Point; foot: { x: number; y: number } } | null
+  /** Dashed extensions from a segment's near endpoint toward the two lines' crossing point (non-vertex angles) */
+  extensions: Array<{ from: Point; to: { x: number; y: number } }>
+  /** A reference/plane line (e.g. the occlusal plane) drawn solid between its two defining landmarks */
+  referenceLine: { p1: Point; p2: Point } | null
+}
+
+const perpendicularFoot = (p: Point, a: Point, b: Point) => {
+  const abx = b.x - a.x
+  const aby = b.y - a.y
+  const len2 = abx * abx + aby * aby
+  if (len2 === 0) return null
+  const t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2
+  return { x: a.x + t * abx, y: a.y + t * aby }
+}
+
+/**
+ * Infinite-line intersection of segment a1→a2 with b1→b2. `s`/`u` are the
+ * crossing's parameter along each line (0 at the first point, 1 at the
+ * second) — outside [0,1] means the crossing lies beyond that segment.
+ * Returns null for (near-)parallel lines, which have no finite crossing.
+ */
+function lineIntersection(a1: Point, a2: Point, b1: Point, b2: Point) {
+  const d1x = a2.x - a1.x, d1y = a2.y - a1.y
+  const d2x = b2.x - b1.x, d2y = b2.y - b1.y
+  const denom = d1x * d2y - d1y * d2x
+  if (Math.abs(denom) < 1e-6) return null
+  const s = ((b1.x - a1.x) * d2y - (b1.y - a1.y) * d2x) / denom
+  const x = a1.x + s * d1x
+  const y = a1.y + s * d1y
+  const len2b = d2x * d2x + d2y * d2y
+  const u = len2b === 0 ? 0 : ((x - b1.x) * d2x + (y - b1.y) * d2y) / len2b
+  return { x, y, s, u }
+}
+
+/**
+ * For two segments whose angle is not already visible at a shared vertex,
+ * find how far each needs a dashed extension (from its near endpoint,
+ * toward the crossing point) so the formed angle reads visually. A segment
+ * already spanning the crossing (s/u within [0,1]) needs no extension.
+ */
+function computeAngleExtensions(
+  segA: { p1: Point; p2: Point },
+  segB: { p1: Point; p2: Point }
+): HighlightGeometry['extensions'] {
+  const hit = lineIntersection(segA.p1, segA.p2, segB.p1, segB.p2)
+  if (!hit) return []
+  const to = { x: hit.x, y: hit.y }
+  const extensions: HighlightGeometry['extensions'] = []
+  if (hit.s > 1) extensions.push({ from: segA.p2, to })
+  else if (hit.s < 0) extensions.push({ from: segA.p1, to })
+  if (hit.u > 1) extensions.push({ from: segB.p2, to })
+  else if (hit.u < 0) extensions.push({ from: segB.p1, to })
+  return extensions
+}
+
+/**
+ * Dashed extension of segment a→b out to `target`, a point known to lie on the
+ * infinite line through a→b (a perpendicular foot or plane projection) —
+ * returned only when `target` falls outside the [a,b] segment. Feeds into the
+ * same `extensions` array/draw path as the angle extensions above.
+ */
+function computeReachExtension(
+  a: Point,
+  b: Point,
+  target: { x: number; y: number }
+): HighlightGeometry['extensions'][number] | null {
+  const abx = b.x - a.x, aby = b.y - a.y
+  const len2 = abx * abx + aby * aby
+  if (len2 === 0) return null
+  const t = ((target.x - a.x) * abx + (target.y - a.y) * aby) / len2
+  if (t > 1) return { from: b, to: { x: target.x, y: target.y } }
+  if (t < 0) return { from: a, to: { x: target.x, y: target.y } }
+  return null
+}
+
+/**
+ * Clips segment from→to to the image rectangle [0,w]×[0,h] (Liang-Barsky),
+ * assuming `from` is inside (a placed landmark always is). Used so a dashed
+ * angle extension stops at the X-ray border instead of running into empty
+ * canvas when the lines' crossing point falls outside the picture.
+ */
+function clipToImageBounds(from: { x: number; y: number }, to: { x: number; y: number }, w: number, h: number) {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  let t0 = 0
+  let t1 = 1
+  const clip = (p: number, q: number) => {
+    if (p === 0) return q >= 0
+    const r = q / p
+    if (p < 0) {
+      if (r > t1) return false
+      if (r > t0) t0 = r
+    } else {
+      if (r < t0) return false
+      if (r < t1) t1 = r
+    }
+    return true
+  }
+  if (clip(-dx, from.x) && clip(dx, w - from.x) && clip(-dy, from.y) && clip(dy, h - from.y)) {
+    return { x: from.x + t1 * dx, y: from.y + t1 * dy }
+  }
+  return to
+}
+
+/**
+ * Resolves a measurement name to its placed defining geometry: standard
+ * measurements via the engine's MEASUREMENT_GEOMETRY landmark map, custom
+ * angles/distances via their stored line/point ids. Missing or unplaced
+ * points simply drop out, so a partial construction still highlights.
+ */
+function resolveMeasurementHighlight(
+  name: string,
+  points: Point[],
+  lines: Line[],
+  angles: Angle[],
+  distances: Distance[]
+): HighlightGeometry | null {
+  const placedByName = (pointName: string) =>
+    points.find(pt => pt.name === pointName && pt.x >= 0 && pt.y >= 0) ?? null
+  const placedById = (id: string) =>
+    points.find(pt => pt.id === id && pt.x >= 0 && pt.y >= 0) ?? null
+
+  const geometry = MEASUREMENT_GEOMETRY[name]
+  if (geometry) {
+    const segments: HighlightGeometry['segments'] = []
+    geometry.segments.forEach(([name1, name2]) => {
+      const p1 = placedByName(name1)
+      const p2 = placedByName(name2)
+      if (p1 && p2) segments.push({ p1, p2 })
+    })
+
+    let perpendicular: HighlightGeometry['perpendicular'] = null
+    let perpendicularExtension: HighlightGeometry['extensions'][number] | null = null
+    if (geometry.perpendicular) {
+      const from = placedByName(geometry.perpendicular.from)
+      const a = placedByName(geometry.perpendicular.to[0])
+      const b = placedByName(geometry.perpendicular.to[1])
+      const foot = from && a && b ? perpendicularFoot(from, a, b) : null
+      if (from && foot) perpendicular = { from, foot }
+      if (a && b && foot) perpendicularExtension = computeReachExtension(a, b, foot)
+    }
+
+    let referenceLine: HighlightGeometry['referenceLine'] = null
+    const referenceLineExtensions: HighlightGeometry['extensions'] = []
+    if (geometry.referenceLine) {
+      const p1 = placedByName(geometry.referenceLine.line[0])
+      const p2 = placedByName(geometry.referenceLine.line[1])
+      if (p1 && p2) {
+        referenceLine = { p1, p2 }
+        geometry.referenceLine.reach.forEach(reachName => {
+          const reachPoint = placedByName(reachName)
+          const ext = reachPoint ? computeReachExtension(p1, p2, reachPoint) : null
+          if (ext) referenceLineExtensions.push(ext)
+        })
+      }
+    }
+
+    if (segments.length === 0 && !perpendicular && !referenceLine) return null
+    const vertex = geometry.vertex ? placedByName(geometry.vertex) : null
+    const angleExtensions =
+      !vertex && !perpendicular && segments.length === 2
+        ? computeAngleExtensions(segments[0], segments[1])
+        : []
+    const extensions = [
+      ...angleExtensions,
+      ...(perpendicularExtension ? [perpendicularExtension] : []),
+      ...referenceLineExtensions
+    ]
+    return { segments, vertex, perpendicular, extensions, referenceLine }
+  }
+
+  // Custom angle between two user lines
+  const angle = angles.find(a => a.isCustom && a.name === name)
+  if (angle) {
+    const segments: HighlightGeometry['segments'] = []
+    if (angle.type === 'line_line' && angle.lineIds) {
+      angle.lineIds.forEach(lineId => {
+        const line = lines.find(l => l.id === lineId)
+        const p1 = line ? placedById(line.pointIds[0]) : null
+        const p2 = line ? placedById(line.pointIds[1]) : null
+        if (p1 && p2) segments.push({ p1, p2 })
+      })
+      const extensions = segments.length === 2 ? computeAngleExtensions(segments[0], segments[1]) : []
+      return segments.length ? { segments, vertex: null, perpendicular: null, extensions, referenceLine: null } : null
+    } else if (angle.type === 'three_point' && angle.pointIds) {
+      const [aId, vertexId, bId] = angle.pointIds
+      const pA = placedById(aId), pV = placedById(vertexId), pB = placedById(bId)
+      if (pA && pV) segments.push({ p1: pV, p2: pA })
+      if (pB && pV) segments.push({ p1: pV, p2: pB })
+      const vertex = placedById(vertexId)
+      return segments.length ? { segments, vertex, perpendicular: null, extensions: [], referenceLine: null } : null
+    }
+    return segments.length ? { segments, vertex: null, perpendicular: null, extensions: [], referenceLine: null } : null
+  }
+
+  // Custom distance (point–point or point–line)
+  const distance = distances.find(d => d.isCustom && d.name === name)
+  if (distance) {
+    if (distance.type === 'point_point' && distance.pointIds) {
+      const p1 = placedById(distance.pointIds[0])
+      const p2 = placedById(distance.pointIds[1])
+      if (p1 && p2) return { segments: [{ p1, p2 }], vertex: null, perpendicular: null, extensions: [], referenceLine: null }
+    } else if (distance.type === 'point_line' && distance.pointId && distance.lineId) {
+      const from = placedById(distance.pointId)
+      const line = lines.find(l => l.id === distance.lineId)
+      const a = line ? placedById(line.pointIds[0]) : null
+      const b = line ? placedById(line.pointIds[1]) : null
+      const foot = from && a && b ? perpendicularFoot(from, a, b) : null
+      if (from && foot && a && b) {
+        return { segments: [{ p1: a, p2: b }], vertex: null, perpendicular: { from, foot }, extensions: [], referenceLine: null }
+      }
+    }
+  }
+  return null
+}
 
 interface ClickRipple {
   x: number
@@ -30,6 +255,11 @@ export function ImageCanvas() {
   const [dragStartX, setDragStartX] = useState(0)
   const [dragStartValue, setDragStartValue] = useState(0)
   const wasDragAdjustingRef = useRef(false)
+
+  // Freehand measure tool: endpoint being dragged + rubber-band mouse position (image coords)
+  const [draggingFreehandPointId, setDraggingFreehandPointId] = useState<string | null>(null)
+  const [measureMouse, setMeasureMouse] = useState<{ x: number; y: number } | null>(null)
+  const wasDraggingEndpointRef = useRef(false)
   
   // Platform-specific performance optimizations
   const isIntelMac = typeof window !== 'undefined' && (window as any).electronAPI?.isIntelMac
@@ -43,6 +273,9 @@ export function ImageCanvas() {
     points,
     lines,
     angles,
+    distances,
+    highlightedMeasurement,
+    setHighlightedMeasurement,
     pointsVisible,
     linesVisible,
     softTissueVisible,
@@ -60,7 +293,13 @@ export function ImageCanvas() {
     nextPointInSequence,
     anatomicalOverlayVisible,
     updateImageSettings,
-    scrollWheelZoom
+    scrollWheelZoom,
+    measureToolActive,
+    pendingFreehandStart,
+    setPendingFreehandStart,
+    setNamingFreehandDistanceId,
+    addFreehandMeasurement,
+    calculateDistanceMeasurement
   } = useCephalometricStore()
 
   // Debug logging and reset actual dimensions when image changes
@@ -80,32 +319,29 @@ export function ImageCanvas() {
     setActualImageDimensions(null)
   }, [currentImage])
 
-  const getCanvasCoordinates = useCallback((clientX: number, clientY: number) => {
-    const canvas = canvasRef.current
+  /**
+   * The container→image mapping (object-contain letterboxing, then pan, then
+   * zoom — matching the CSS transform order on the <img>). Shared by
+   * click-coordinate conversion and freehand endpoint hit-testing.
+   */
+  const getImageTransform = useCallback(() => {
     const container = containerRef.current
-    if (!canvas || !container) return { x: 0, y: 0 }
-    
+    if (!container || !currentImage) return null
+
     const rect = container.getBoundingClientRect()
-    
-    // Get coordinates relative to the container
-    const containerX = clientX - rect.left
-    const containerY = clientY - rect.top
-    
-    // Convert to image coordinates (accounting for object-contain scaling and zoom)
-    if (!currentImage) return { x: 0, y: 0 }
-    
+
     // Use actual image dimensions if available (for TIF/TIFF converted files)
     const imageWidth = actualImageDimensions?.width ?? currentImage.width
     const imageHeight = actualImageDimensions?.height ?? currentImage.height
-    
+
     const imageAspect = imageWidth / imageHeight
     const containerAspect = rect.width / rect.height
-    
+
     let imageDisplayWidth = rect.width
     let imageDisplayHeight = rect.height
     let offsetX = 0
     let offsetY = 0
-    
+
     if (imageAspect > containerAspect) {
       // Image is wider than container - fit by width
       imageDisplayHeight = rect.width / imageAspect
@@ -115,23 +351,77 @@ export function ImageCanvas() {
       imageDisplayWidth = rect.height * imageAspect
       offsetX = (rect.width - imageDisplayWidth) / 2
     }
-    
+
     // Account for pan translation then zoom scale (matching CSS transform order)
     const scaledWidth = imageDisplayWidth * viewport.scale
     const scaledHeight = imageDisplayHeight * viewport.scale
     const scaledOffsetX = (offsetX + viewport.translateX) + (imageDisplayWidth - scaledWidth) / 2
     const scaledOffsetY = (offsetY + viewport.translateY) + (imageDisplayHeight - scaledHeight) / 2
-    
-    // Convert to normalized coordinates (0-1)
-    const normalizedX = (containerX - scaledOffsetX) / scaledWidth
-    const normalizedY = (containerY - scaledOffsetY) / scaledHeight
-    
-    // Convert to image pixel coordinates using actual dimensions
-    const x = normalizedX * imageWidth
-    const y = normalizedY * imageHeight
-    
-    return { x, y }
+
+    return { rect, imageWidth, imageHeight, scaledWidth, scaledHeight, scaledOffsetX, scaledOffsetY }
   }, [currentImage, viewport, actualImageDimensions])
+
+  const getCanvasCoordinates = useCallback((clientX: number, clientY: number) => {
+    const t = getImageTransform()
+    if (!t) return { x: 0, y: 0 }
+
+    // Get coordinates relative to the container
+    const containerX = clientX - t.rect.left
+    const containerY = clientY - t.rect.top
+
+    // Convert to normalized coordinates (0-1), then to image pixel coordinates
+    const x = ((containerX - t.scaledOffsetX) / t.scaledWidth) * t.imageWidth
+    const y = ((containerY - t.scaledOffsetY) / t.scaledHeight) * t.imageHeight
+
+    return { x, y }
+  }, [getImageTransform])
+
+  /** Nearest visible freehand endpoint within grab radius of the cursor, or null */
+  const hitTestFreehandEndpoint = useCallback((clientX: number, clientY: number) => {
+    const t = getImageTransform()
+    if (!t) return null
+
+    const mouseX = clientX - t.rect.left
+    const mouseY = clientY - t.rect.top
+
+    const grabbablePointIds = new Set<string>()
+    distances.forEach(d => {
+      if (d.isFreehand && d.visible && d.pointIds) {
+        grabbablePointIds.add(d.pointIds[0])
+        grabbablePointIds.add(d.pointIds[1])
+      }
+    })
+    if (grabbablePointIds.size === 0) return null
+
+    const GRAB_RADIUS = 10
+    let best: { id: string; dist: number } | null = null
+    getPointsForCurrentImage().forEach(p => {
+      if (p.type !== 'freehand' || !grabbablePointIds.has(p.id) || p.x < 0 || p.y < 0) return
+      const cx = t.scaledOffsetX + (p.x / t.imageWidth) * t.scaledWidth
+      const cy = t.scaledOffsetY + (p.y / t.imageHeight) * t.scaledHeight
+      const dist = Math.hypot(mouseX - cx, mouseY - cy)
+      if (dist <= GRAB_RADIUS && (!best || dist < best.dist)) best = { id: p.id, dist }
+    })
+    return best ? (best as { id: string; dist: number }).id : null
+  }, [getImageTransform, distances, getPointsForCurrentImage])
+
+  const addClickRipple = useCallback((e: React.MouseEvent) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const ripple: ClickRipple = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+      timestamp: Date.now(),
+      id: Math.random()
+    }
+    setClickRipples(prev => [...prev, ripple])
+
+    // Remove ripple after animation completes
+    setTimeout(() => {
+      setClickRipples(prev => prev.filter(r => r.id !== ripple.id))
+    }, 600)
+  }, [])
 
   const handleCanvasClick = useCallback((e: React.MouseEvent) => {
     // Prevent point placement after a drag adjustment
@@ -139,27 +429,36 @@ export function ImageCanvas() {
       wasDragAdjustingRef.current = false
       return
     }
+    // Prevent placement after dragging a freehand endpoint
+    if (wasDraggingEndpointRef.current) {
+      wasDraggingEndpointRef.current = false
+      return
+    }
     // Don't place points while in drag adjust mode
     if (dragAdjustMode) return
+
+    // Freehand measure tool: two clicks create a measurement; landmark placement is paused
+    if (measureToolActive) {
+      if (!currentImage) return
+      addClickRipple(e)
+      const coords = getCanvasCoordinates(e.clientX, e.clientY)
+      if (!pendingFreehandStart) {
+        setPendingFreehandStart(coords)
+      } else {
+        // Ignore near-zero segments (double-click on the same spot)
+        if (Math.hypot(coords.x - pendingFreehandStart.x, coords.y - pendingFreehandStart.y) < 2) return
+        const distanceId = addFreehandMeasurement(pendingFreehandStart, coords)
+        setPendingFreehandStart(null)
+        setMeasureMouse(null)
+        if (distanceId) setNamingFreehandDistanceId(distanceId)
+      }
+      return
+    }
+
     if (!currentImage || !isPlacingPoint || !selectedPointId) return
 
     // Add ripple effect at click location
-    const canvas = canvasRef.current
-    if (canvas) {
-      const rect = canvas.getBoundingClientRect()
-      const ripple: ClickRipple = {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-        timestamp: Date.now(),
-        id: Math.random()
-      }
-      setClickRipples(prev => [...prev, ripple])
-
-      // Remove ripple after animation completes
-      setTimeout(() => {
-        setClickRipples(prev => prev.filter(r => r.id !== ripple.id))
-      }, 600)
-    }
+    addClickRipple(e)
 
     const coords = getCanvasCoordinates(e.clientX, e.clientY)
     
@@ -190,7 +489,7 @@ export function ImageCanvas() {
       setIsPlacingPoint(false)
       setSelectedPoint(null)
     }
-  }, [currentImage, isPlacingPoint, selectedPointId, isPlacingSequence, getCanvasCoordinates, updatePoint, setIsPlacingPoint, setSelectedPoint, nextPointInSequence, dragAdjustMode])
+  }, [currentImage, isPlacingPoint, selectedPointId, isPlacingSequence, getCanvasCoordinates, updatePoint, setIsPlacingPoint, setSelectedPoint, nextPointInSequence, dragAdjustMode, measureToolActive, pendingFreehandStart, setPendingFreehandStart, addFreehandMeasurement, setNamingFreehandDistanceId, addClickRipple])
 
   // Zoom slider handler
   const handleZoomChange = useCallback((value: number[]) => {
@@ -219,10 +518,35 @@ export function ImageCanvas() {
       } else if (dragAdjustMode === 'zoom') {
         setDragStartValue(viewport.scale)
       }
+    } else if (e.button === 0 && currentImage) {
+      // Grab a freehand endpoint for repositioning (drag adjust modes take priority above)
+      const hitId = hitTestFreehandEndpoint(e.clientX, e.clientY)
+      if (hitId) {
+        e.preventDefault()
+        setDraggingFreehandPointId(hitId)
+      }
     }
-  }, [dragAdjustMode, currentImage, viewport.scale])
+  }, [dragAdjustMode, currentImage, viewport.scale, hitTestFreehandEndpoint])
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
+    // Reposition a grabbed freehand endpoint — distance recalculates live
+    if (draggingFreehandPointId && currentImage) {
+      e.preventDefault()
+      const coords = getCanvasCoordinates(e.clientX, e.clientY)
+      updatePoint(draggingFreehandPointId, { x: coords.x, y: coords.y })
+      const parentDistance = distances.find(
+        d => d.isFreehand && d.pointIds?.includes(draggingFreehandPointId)
+      )
+      if (parentDistance) calculateDistanceMeasurement(parentDistance.id)
+      wasDraggingEndpointRef.current = true
+      return
+    }
+
+    // Rubber-band preview while waiting for the second measure click
+    if (measureToolActive && pendingFreehandStart) {
+      setMeasureMouse(getCanvasCoordinates(e.clientX, e.clientY))
+    }
+
     // Handle drag adjustment mode
     if (isDragAdjusting && dragAdjustMode && currentImage) {
       e.preventDefault()
@@ -254,17 +578,21 @@ export function ImageCanvas() {
     })
 
     setLastPanPoint({ x: e.clientX, y: e.clientY })
-  }, [isPanning, lastPanPoint, viewport, setViewport, isDragAdjusting, dragAdjustMode, dragStartX, dragStartValue, currentImage, updateImageSettings])
+  }, [isPanning, lastPanPoint, viewport, setViewport, isDragAdjusting, dragAdjustMode, dragStartX, dragStartValue, currentImage, updateImageSettings, draggingFreehandPointId, getCanvasCoordinates, updatePoint, distances, calculateDistanceMeasurement, measureToolActive, pendingFreehandStart])
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (e.button === 2) { // Right mouse button
       setIsPanning(false)
+    } else if (e.button === 0 && draggingFreehandPointId) {
+      setDraggingFreehandPointId(null)
+      // Suppress the synthetic click that follows, so it never places a point
+      wasDraggingEndpointRef.current = true
     } else if (e.button === 0 && isDragAdjusting) {
       setIsDragAdjusting(false)
       setDragAdjustMode(null) // Auto-deactivate after one drag; point placement resumes
       wasDragAdjustingRef.current = true
     }
-  }, [isDragAdjusting])
+  }, [isDragAdjusting, draggingFreehandPointId])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault() // Prevent right-click context menu when panning
@@ -321,7 +649,13 @@ export function ImageCanvas() {
     // Clear canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     
-    if (!pointsVisible && !linesVisible && !softTissueVisible) return
+    // A highlight is explicit user intent — draw it even when layers are hidden.
+    // Freehand measurements have their own visibility flag, independent of the layer toggles.
+    const visibleFreehandDistances = distances.filter(d => d.isFreehand && d.visible)
+    if (
+      !pointsVisible && !linesVisible && !softTissueVisible && !highlightedMeasurement &&
+      visibleFreehandDistances.length === 0 && !measureToolActive
+    ) return
     
     const currentImagePoints = getPointsForCurrentImage()
     
@@ -467,7 +801,9 @@ export function ImageCanvas() {
       if (!point.visible || point.x < 0 || point.y < 0) return // Skip unplaced points
 
       // Handle visibility based on point type
-      if (point.type === 'soft_tissue') {
+      if (point.type === 'freehand') {
+        return // Freehand endpoints are drawn by the freehand-distance pass below
+      } else if (point.type === 'soft_tissue') {
         return // Never draw individual soft tissue points - only show the curve
       } else {
         if (!pointsVisible) return // Skip non-soft tissue points if not visible
@@ -689,6 +1025,234 @@ export function ImageCanvas() {
       }
     }
     
+    // Freehand distance measurements — persistent emerald segments with endpoint
+    // handles and a live name + value label (visibility governed per-distance)
+    if (visibleFreehandDistances.length > 0 || (measureToolActive && pendingFreehandStart)) {
+      const FH_ACCENT = 'rgba(52, 211, 153, 0.95)' // emerald-400 — distinct from white lines & cyan highlight
+      const FH_GLOW = 'rgba(52, 211, 153, 0.25)'
+      ctx.save()
+      ctx.lineCap = 'round'
+
+      const drawFreehandLabel = (label: string, centerX: number, textY: number) => {
+        ctx.font = '500 10px Inter, system-ui, sans-serif'
+        ctx.textAlign = 'center'
+        const tw = ctx.measureText(label).width
+        const ph = 4, pv = 2, rr = 3
+        const pw = tw + ph * 2, pht = 10 + pv * 2
+        const px = centerX - pw / 2, py = textY - 10 - pv + 1
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
+        ctx.beginPath()
+        ctx.moveTo(px + rr, py)
+        ctx.lineTo(px + pw - rr, py)
+        ctx.arcTo(px + pw, py, px + pw, py + rr, rr)
+        ctx.lineTo(px + pw, py + pht - rr)
+        ctx.arcTo(px + pw, py + pht, px + pw - rr, py + pht, rr)
+        ctx.lineTo(px + rr, py + pht)
+        ctx.arcTo(px, py + pht, px, py + pht - rr, rr)
+        ctx.lineTo(px, py + rr)
+        ctx.arcTo(px, py, px + rr, py, rr)
+        ctx.closePath()
+        ctx.fill()
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+        ctx.fillText(label, centerX, textY)
+      }
+
+      visibleFreehandDistances.forEach(d => {
+        if (!d.pointIds) return
+        const p1 = currentImagePoints.find(p => p.id === d.pointIds![0])
+        const p2 = currentImagePoints.find(p => p.id === d.pointIds![1])
+        if (!p1 || !p2 || p1.x < 0 || p1.y < 0 || p2.x < 0 || p2.y < 0) return
+
+        const c1 = imageToCanvas(p1.x, p1.y)
+        const c2 = imageToCanvas(p2.x, p2.y)
+
+        // Soft glow underlay, then crisp segment
+        ctx.setLineDash([])
+        ctx.strokeStyle = FH_GLOW
+        ctx.lineWidth = 6
+        ctx.beginPath()
+        ctx.moveTo(c1.x, c1.y)
+        ctx.lineTo(c2.x, c2.y)
+        ctx.stroke()
+        ctx.strokeStyle = FH_ACCENT
+        ctx.lineWidth = 1.8
+        ctx.beginPath()
+        ctx.moveTo(c1.x, c1.y)
+        ctx.lineTo(c2.x, c2.y)
+        ctx.stroke()
+
+        // Draggable endpoint handles (enlarged while grabbed)
+        ;[{ p: p1, c: c1 }, { p: p2, c: c2 }].forEach(({ p, c }) => {
+          const r = draggingFreehandPointId === p.id ? 5 : 3.5
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+          ctx.beginPath()
+          ctx.arc(c.x, c.y, r + 1.5, 0, 2 * Math.PI)
+          ctx.fill()
+          ctx.fillStyle = FH_ACCENT
+          ctx.beginPath()
+          ctx.arc(c.x, c.y, r, 0, 2 * Math.PI)
+          ctx.fill()
+        })
+
+        // Live label from current coordinates (updates every drag frame);
+        // mm only via the IP1/IP2 scale — uncalibrated shows no number at all
+        const pixelLength = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+        const label = referenceScale
+          ? `${d.name} · ${(pixelLength / referenceScale.scaleFactor).toFixed(1)} mm`
+          : d.name
+        drawFreehandLabel(label, (c1.x + c2.x) / 2, (c1.y + c2.y) / 2 - 10)
+      })
+
+      // First-click marker + dashed rubber band to the cursor
+      if (measureToolActive && pendingFreehandStart) {
+        const c = imageToCanvas(pendingFreehandStart.x, pendingFreehandStart.y)
+        ctx.strokeStyle = FH_ACCENT
+        ctx.lineWidth = 1.5
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.arc(c.x, c.y, 5, 0, 2 * Math.PI)
+        ctx.stroke()
+
+        if (measureMouse) {
+          const m = imageToCanvas(measureMouse.x, measureMouse.y)
+          ctx.setLineDash([5, 4])
+          ctx.beginPath()
+          ctx.moveTo(c.x, c.y)
+          ctx.lineTo(m.x, m.y)
+          ctx.stroke()
+          ctx.setLineDash([])
+        }
+      }
+
+      ctx.restore()
+    }
+
+    // Measurement highlight — the clicked analysis row's defining geometry,
+    // drawn last (on top) in an accent color
+    if (highlightedMeasurement) {
+      const highlight = resolveMeasurementHighlight(
+        highlightedMeasurement, currentImagePoints, lines, angles, distances
+      )
+      if (highlight) {
+        const ACCENT = 'rgba(34, 211, 238, 0.95)' // cyan-400
+        const GLOW = 'rgba(34, 211, 238, 0.25)'
+        ctx.save()
+        ctx.lineCap = 'round'
+
+        // Reference/plane line (e.g. the occlusal plane): same glow + crisp
+        // treatment as the defining segments, drawn between its own landmarks
+        if (highlight.referenceLine) {
+          const { p1, p2 } = highlight.referenceLine
+          const c1 = imageToCanvas(p1.x, p1.y)
+          const c2 = imageToCanvas(p2.x, p2.y)
+          ctx.setLineDash([])
+          ctx.strokeStyle = GLOW
+          ctx.lineWidth = 7
+          ctx.beginPath()
+          ctx.moveTo(c1.x, c1.y)
+          ctx.lineTo(c2.x, c2.y)
+          ctx.stroke()
+          ctx.strokeStyle = ACCENT
+          ctx.lineWidth = 2.2
+          ctx.beginPath()
+          ctx.moveTo(c1.x, c1.y)
+          ctx.lineTo(c2.x, c2.y)
+          ctx.stroke()
+        }
+
+        // Defining segments: soft glow underlay, then a crisp line
+        highlight.segments.forEach(({ p1, p2 }) => {
+          const c1 = imageToCanvas(p1.x, p1.y)
+          const c2 = imageToCanvas(p2.x, p2.y)
+          ctx.setLineDash([])
+          ctx.strokeStyle = GLOW
+          ctx.lineWidth = 7
+          ctx.beginPath()
+          ctx.moveTo(c1.x, c1.y)
+          ctx.lineTo(c2.x, c2.y)
+          ctx.stroke()
+          ctx.strokeStyle = ACCENT
+          ctx.lineWidth = 2.2
+          ctx.beginPath()
+          ctx.moveTo(c1.x, c1.y)
+          ctx.lineTo(c2.x, c2.y)
+          ctx.stroke()
+        })
+
+        // Non-vertex angle extensions: dashed rays from each segment's near
+        // endpoint toward the two lines' crossing point, clipped to the image
+        highlight.extensions.forEach(({ from, to }) => {
+          const clipped = clipToImageBounds(from, to, imageWidth, imageHeight)
+          const c1 = imageToCanvas(from.x, from.y)
+          const c2 = imageToCanvas(clipped.x, clipped.y)
+          ctx.strokeStyle = ACCENT
+          ctx.lineWidth = 1.5
+          ctx.setLineDash([5, 4])
+          ctx.beginPath()
+          ctx.moveTo(c1.x, c1.y)
+          ctx.lineTo(c2.x, c2.y)
+          ctx.stroke()
+          ctx.setLineDash([])
+        })
+
+        // Perpendicular drop (dashed) with a square marker at its foot
+        if (highlight.perpendicular) {
+          const from = imageToCanvas(highlight.perpendicular.from.x, highlight.perpendicular.from.y)
+          const foot = imageToCanvas(highlight.perpendicular.foot.x, highlight.perpendicular.foot.y)
+          ctx.strokeStyle = ACCENT
+          ctx.lineWidth = 1.5
+          ctx.setLineDash([5, 4])
+          ctx.beginPath()
+          ctx.moveTo(from.x, from.y)
+          ctx.lineTo(foot.x, foot.y)
+          ctx.stroke()
+          ctx.setLineDash([])
+          ctx.fillStyle = ACCENT
+          ctx.fillRect(foot.x - 2.5, foot.y - 2.5, 5, 5)
+        }
+
+        // Angle arc at the vertex, sweeping the inner angle between the rays
+        if (highlight.vertex && highlight.segments.length >= 2) {
+          const vertex = highlight.vertex
+          const rayEnd = (seg: { p1: Point; p2: Point }) =>
+            seg.p1.id === vertex.id ? seg.p2 : seg.p1
+          const v = imageToCanvas(vertex.x, vertex.y)
+          const e1 = imageToCanvas(rayEnd(highlight.segments[0]).x, rayEnd(highlight.segments[0]).y)
+          const e2 = imageToCanvas(rayEnd(highlight.segments[1]).x, rayEnd(highlight.segments[1]).y)
+          let a1 = Math.atan2(e1.y - v.y, e1.x - v.x)
+          let a2 = Math.atan2(e2.y - v.y, e2.x - v.x)
+          // arc() sweeps clockwise; swap ends when the clockwise sweep exceeds
+          // 180° so the arc always traces the inner angle
+          const sweep = ((a2 - a1) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)
+          if (sweep > Math.PI) [a1, a2] = [a2, a1]
+          ctx.strokeStyle = ACCENT
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.arc(v.x, v.y, 30, a1, a2)
+          ctx.stroke()
+        }
+
+        // Ring the involved landmarks
+        const ringed = new Set<string>()
+        const ringPoint = (pt: Point) => {
+          if (ringed.has(pt.id)) return
+          ringed.add(pt.id)
+          const c = imageToCanvas(pt.x, pt.y)
+          ctx.strokeStyle = ACCENT
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.arc(c.x, c.y, 8, 0, 2 * Math.PI)
+          ctx.stroke()
+        }
+        highlight.segments.forEach(({ p1, p2 }) => { ringPoint(p1); ringPoint(p2) })
+        if (highlight.perpendicular) ringPoint(highlight.perpendicular.from)
+
+        ctx.restore()
+      }
+    }
+
     // Platform optimization: mark rendering complete and schedule GC if needed
     if (isWindows || isIntelMac || isAppleSilicon) {
       renderingRef.current = false
@@ -710,11 +1274,17 @@ export function ImageCanvas() {
     getPointsForCurrentImage,
     lines,
     angles,
+    distances,
+    highlightedMeasurement,
     selectedPointId,
     isPlacingPoint,
     isPlacingSequence,
     referenceScale,
-    actualImageDimensions
+    actualImageDimensions,
+    measureToolActive,
+    pendingFreehandStart,
+    draggingFreehandPointId,
+    measureMouse
   ])
 
   useEffect(() => {
@@ -828,13 +1398,26 @@ export function ImageCanvas() {
       } else if (key === 'z' && !e.ctrlKey && !e.metaKey) {
         setDragAdjustMode(prev => prev === 'zoom' ? null : 'zoom')
       } else if (key === 'escape') {
-        setDragAdjustMode(null)
+        // Open dialogs own Escape (Radix closes them)
+        if (document.querySelector('[role="dialog"]')) return
+        const store = useCephalometricStore.getState()
+        if (store.pendingFreehandStart) {
+          // Cancel just the in-progress pair; the tool stays active
+          e.preventDefault()
+          store.setPendingFreehandStart(null)
+        } else if (store.measureToolActive) {
+          e.preventDefault()
+          store.setMeasureToolActive(false)
+        } else {
+          setDragAdjustMode(null)
+          setHighlightedMeasurement(null)
+        }
       }
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [setHighlightedMeasurement])
 
   if (!currentImage) {
     return (
@@ -903,7 +1486,7 @@ export function ImageCanvas() {
             onMouseUp={handleMouseUp}
             onContextMenu={handleContextMenu}
             style={{
-              cursor: dragAdjustMode ? 'ew-resize' : isPanning ? 'move' : isPlacingPoint ? 'crosshair' : 'inherit',
+              cursor: draggingFreehandPointId ? 'grabbing' : dragAdjustMode ? 'ew-resize' : isPanning ? 'move' : (measureToolActive || isPlacingPoint) ? 'crosshair' : 'inherit',
               pointerEvents: 'auto'
             }}
           />
@@ -956,6 +1539,38 @@ export function ImageCanvas() {
             />
           )}
           
+          {/* Highlighted Measurement Indicator */}
+          {highlightedMeasurement && (
+            <div className="absolute top-3 left-3 z-50 bg-gray-900/90 backdrop-blur-sm border border-gray-700/50 rounded-md px-3 py-1.5 shadow-lg shadow-black/20">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                <span className="text-gray-200 font-medium">{highlightedMeasurement}</span>
+                <button
+                  onClick={() => setHighlightedMeasurement(null)}
+                  className="text-gray-500 hover:text-white transition-colors"
+                  title="Clear highlight (Esc)"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Measure Distance Tool Indicator */}
+          {measureToolActive && !dragAdjustMode && currentImage && (
+            <div className="absolute top-3 right-3 z-50 bg-gray-900/90 backdrop-blur-sm border border-emerald-700/50 rounded-md px-3 py-1.5 shadow-lg shadow-black/20">
+              <div className="flex items-center gap-2 text-xs">
+                <Ruler className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="text-gray-200 font-medium">
+                  {pendingFreehandStart
+                    ? 'Click the second point'
+                    : 'Measure distance — click two points'}
+                </span>
+                <span className="text-gray-500">Esc to exit</span>
+              </div>
+            </div>
+          )}
+
           {/* Drag Adjust Mode Indicator */}
           {dragAdjustMode && currentImage && (
             <div className="absolute top-3 right-3 z-50 bg-gray-900/90 backdrop-blur-sm border border-gray-700/50 rounded-md px-3 py-1.5 shadow-lg shadow-black/20">
@@ -998,6 +1613,9 @@ export function ImageCanvas() {
               </div>
             </div>
           )}
+
+          {/* Freehand measurement naming dialog */}
+          <NameDistanceDialog />
         </div>
       </CardContent>
     </Card>

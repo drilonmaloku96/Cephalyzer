@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { Line } from '@/types/cephalometric'
+import { toast } from 'sonner'
 
 export function LineManager() {
   const {
@@ -56,7 +57,8 @@ export function LineManager() {
     { name: 'Yellow', value: '#eab308', color: '#eab308' }
   ]
 
-  const currentImagePoints = getPointsForCurrentImage()
+  // Freehand endpoints are per-measurement patient data — not selectable landmarks
+  const currentImagePoints = getPointsForCurrentImage().filter((p) => p.type !== 'freehand')
 
   // Close color pickers when clicking outside
   useEffect(() => {
@@ -75,14 +77,24 @@ export function LineManager() {
 
   const handleAddLine = () => {
     if (!currentImage || !newLineName.trim() || !selectedPoint1 || !selectedPoint2) return
-    
+
     if (selectedPoint1 === selectedPoint2) {
       alert('Please select two different points')
       return
     }
 
+    // Line names are the lookup key for template restore, intersection
+    // wiring and angle descriptions — duplicates make those ambiguous.
+    const trimmedName = newLineName.trim()
+    if (lines.some(l => l.name === trimmedName)) {
+      toast.error(`A line named "${trimmedName}" already exists`, {
+        description: 'Line names must be unique — choose a different name.'
+      })
+      return
+    }
+
     const line: Omit<Line, 'id'> = {
-      name: newLineName.trim(),
+      name: trimmedName,
       pointIds: [selectedPoint1, selectedPoint2],
       visible: false,
       color: '', // Default — uses canvas grey/white style
@@ -102,7 +114,14 @@ export function LineManager() {
 
   const handleSaveEdit = () => {
     if (editingLineId && editingName.trim()) {
-      updateLine(editingLineId, { name: editingName.trim() })
+      const trimmedName = editingName.trim()
+      if (lines.some(l => l.name === trimmedName && l.id !== editingLineId)) {
+        toast.error(`A line named "${trimmedName}" already exists`, {
+          description: 'Line names must be unique — choose a different name.'
+        })
+        return
+      }
+      updateLine(editingLineId, { name: trimmedName })
       setEditingLineId(null)
       setEditingName('')
     }

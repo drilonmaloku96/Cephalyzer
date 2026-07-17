@@ -16,7 +16,12 @@ import {
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { AddDistanceDialog } from './AddDistanceDialog'
 
-export function DistanceManager() {
+interface DistanceManagerProps {
+  /** Hide the Add Distance dialog (sidebar shows the list only; the Template Editor shows the full manager) */
+  showAddDialog?: boolean
+}
+
+export function DistanceManager({ showAddDialog = true }: DistanceManagerProps) {
   const {
     distances,
     currentImage,
@@ -60,6 +65,9 @@ export function DistanceManager() {
   }
 
   const getDistanceDescription = (distance: any) => {
+    if (distance.isFreehand) {
+      return 'Freehand measurement'
+    }
     if (distance.type === 'point_point' && distance.pointIds?.length === 2) {
       const point1 = getPointById(distance.pointIds[0])
       const point2 = getPointById(distance.pointIds[1])
@@ -78,7 +86,8 @@ export function DistanceManager() {
     if (distance.value !== undefined && distance.value !== null) {
       return `${distance.value.toFixed(2)} mm`
     }
-    return '—'
+    // mm only via the IP1/IP2 scale — no scale means no honest number to show
+    return referenceScale ? '—' : '— (place IP1/IP2 for mm)'
   }
 
   const sortedDistances = [...distances].sort((a, b) => {
@@ -100,8 +109,8 @@ export function DistanceManager() {
         <CardContent className="space-y-3">
           
           {/* Add Distance Button */}
-          <AddDistanceDialog />
-          
+          {showAddDialog && <AddDistanceDialog />}
+
           {/* Distance List */}
           <div className="space-y-2">
             {sortedDistances.length === 0 ? (

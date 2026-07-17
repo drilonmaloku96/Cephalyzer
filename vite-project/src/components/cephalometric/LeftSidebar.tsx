@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
 import { ImageViewer } from './ImageViewer'
 import { ClinicalNotes } from './ClinicalNotes'
+import { Button } from '@/components/ui/button'
 import { useCephalometricStore } from '@/stores/cephalometric'
 import { useScrollIndicator } from '@/hooks/useScrollIndicator'
-import { ChevronDown, Settings } from 'lucide-react'
+import { ChevronDown, Settings, Ruler } from 'lucide-react'
 
 interface LeftSidebarProps {
   isVisible: boolean
@@ -11,7 +12,7 @@ interface LeftSidebarProps {
 }
 
 export function LeftSidebar({ isVisible, onToggle }: LeftSidebarProps) {
-  const { currentImage } = useCephalometricStore()
+  const { currentImage, measureToolActive, setMeasureToolActive } = useCephalometricStore()
 
   // Callback ref (not useRef) — the early return below means the node isn't
   // there at mount; the state update on attach re-triggers the hook's effect
@@ -41,6 +42,25 @@ export function LeftSidebar({ isVisible, onToggle }: LeftSidebarProps) {
             <div>
               <h3 className="text-xs font-medium text-gray-400 mb-2.5">Image Controls</h3>
               <ImageViewer />
+            </div>
+
+            {/* Tools */}
+            <div>
+              <h3 className="text-xs font-medium text-gray-400 mb-2.5">Tools</h3>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setMeasureToolActive(!measureToolActive)}
+                className={`w-full border-gray-500 hover:border-gray-400 ${
+                  measureToolActive
+                    ? 'bg-emerald-900/40 text-emerald-300 border-emerald-600/60 hover:bg-emerald-900/60'
+                    : 'bg-gray-800 text-gray-400 hover:bg-gray-600 hover:text-white'
+                }`}
+                title="Click two points on the image to measure the distance between them"
+              >
+                <Ruler className="h-4 w-4 mr-2" />
+                Measure Distance{measureToolActive ? ': On' : ''}
+              </Button>
             </div>
 
             {/* Clinical Notes */}

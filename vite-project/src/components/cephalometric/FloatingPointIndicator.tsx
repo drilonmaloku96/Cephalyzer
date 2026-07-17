@@ -8,13 +8,19 @@ export function FloatingPointIndicator() {
     isPlacingSequence,
     getPointsForCurrentImage,
     stopPlacementSequence,
-    startPlacementSequence
+    startPlacementSequence,
+    measureToolActive
   } = useCephalometricStore()
 
   const currentImagePoints = getPointsForCurrentImage()
 
+  // The measure tool owns the canvas; hide the placement pill so the two don't contradict
+  if (measureToolActive) return null
+
   // Only show if there are unplaced points and we're in placement mode
-  const hasUnplacedPoints = currentImagePoints.some(p => (p.x < 0 || p.y < 0) && p.type !== 'intersection')
+  const hasUnplacedPoints = currentImagePoints.some(
+    p => (p.x < 0 || p.y < 0) && p.type !== 'intersection' && p.type !== 'freehand'
+  )
 
   if (!hasUnplacedPoints) return null
 
