@@ -56,9 +56,11 @@ try {
     process.exit(1);
   }
   
-  // Build the app (React/Vite version as fallback)
+  // Build the app in Electron mode (relative './' base + fix-html.cjs asset rewrite —
+  // plain `npm run build` uses the web '/app/' base, which 404s every asset under
+  // Electron's file:// protocol and renders a blank white screen)
   console.log('🔨 Building Vite app...');
-  execSync('npm run build', { stdio: 'inherit' });
+  execSync('npm run build:electron', { stdio: 'inherit' });
   
   // Build Electron app with Windows optimizations
   console.log('📦 Building Electron app for Windows...');
