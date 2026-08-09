@@ -70,8 +70,12 @@ try {
   console.log('📄 Finalizing Windows builds...');
   const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const version = packageJson.version;
-  const productName = packageJson.productName || packageJson.name;
-  
+  // electron-builder names the actual output files after build.productName
+  // ("Cephalometric Analyzer"), not the top-level productName ("Cephalyzer") —
+  // using the wrong one here makes the exact-match search below miss the real
+  // files and skip the OPTIMIZED rename entirely.
+  const productName = packageJson.build?.productName || packageJson.productName || packageJson.name;
+
   // Check for NSIS installer
   const nsisFile = `dist-electron/${productName} Setup ${version}.exe`;
   const portableFile = `dist-electron/${productName} ${version}.exe`;

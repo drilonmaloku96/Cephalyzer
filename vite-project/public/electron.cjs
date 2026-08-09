@@ -745,7 +745,7 @@ function createMenu() {
               type: 'info',
               title: 'About',
               message: 'Cephalometric Analyzer',
-              detail: 'Professional orthodontic and dental X-ray analysis application\n\nVersion: 1.0.0\nBuilt with React, TypeScript, and Electron'
+              detail: 'Professional orthodontic and dental X-ray analysis application\n\nVersion: 1.1.1\nBuilt with React, TypeScript, and Electron'
             })
           }
         }
