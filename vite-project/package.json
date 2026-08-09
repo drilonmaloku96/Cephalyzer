@@ -190,7 +190,6 @@
       ],
       "icon": "public/icon.ico",
       "requestedExecutionLevel": "asInvoker",
-      "artifactName": "${productName}-Windows-OPTIMIZED-v${version}.${ext}",
       "compression": "maximum",
       "electronLanguages": [
         "en"
