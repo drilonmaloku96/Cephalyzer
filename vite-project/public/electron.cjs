@@ -235,7 +235,7 @@ async function createWindow() {
   // Load the app with simplified logic
   let startUrl
   if (isDev) {
-    startUrl = 'http://localhost:5173'
+    startUrl = 'http://localhost:5175'
     logToFile('Development mode: Loading from dev server')
   } else {
     // Production: Find the React build

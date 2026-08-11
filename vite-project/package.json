@@ -18,7 +18,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "electron": "cross-env NODE_ENV=development electron .",
-    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && npm run electron\"",
+    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5175 && npm run electron\"",
     "electron:build:production": "node scripts/build-production.cjs",
     "electron:build:win": "node scripts/build-windows.cjs",
     "electron:build:mac:intel": "node scripts/build-intel-mac.cjs",
