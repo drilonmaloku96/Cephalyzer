@@ -1,0 +1,396 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+	--radius: 0.625rem;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
+
+	/* Semantic colors */
+	--color-critical: var(--critical);
+	--color-critical-light: var(--critical-light);
+	--color-warning: var(--warning);
+	--color-warning-light: var(--warning-light);
+	--color-success: var(--success);
+	--color-success-light: var(--success-light);
+	--color-info: var(--info);
+	--color-info-light: var(--info-light);
+
+	/* Procedure types */
+	--color-proc-endo: var(--proc-endo);
+	--color-proc-perio: var(--proc-perio);
+	--color-gingiva: var(--gingiva);
+	--color-proc-ortho: var(--proc-ortho);
+	--color-proc-prosth: var(--proc-prosth);
+	--color-proc-hygiene: var(--proc-hygiene);
+
+	/* Text and surface variants */
+	--color-text-primary: var(--text-primary);
+	--color-text-secondary: var(--text-secondary);
+	--color-text-tertiary: var(--text-tertiary);
+	--color-text-inverse: var(--text-inverse);
+	--color-text-muted: var(--text-muted);
+	--color-surface-primary: var(--surface-primary);
+	--color-surface-secondary: var(--surface-secondary);
+	--color-surface-tertiary: var(--surface-tertiary);
+	--color-surface-inverse: var(--surface-inverse);
+	--color-border-subtle: var(--border-subtle);
+}
+
+:root {
+	--radius: 0.625rem;
+
+	/* Light mode — warm paper & deep pine */
+	--background: #fffdf9;
+	--foreground: #14201e;
+	--card: #fffdf9;
+	--card-foreground: #14201e;
+	--popover: #fffdf9;
+	--popover-foreground: #14201e;
+	--primary: #127a6f;
+	--primary-foreground: #ffffff;
+	--secondary: #f5f2ec;
+	--secondary-foreground: #14201e;
+	--muted: #f5f2ec;
+	--muted-foreground: #4c5560;
+	--accent: #c2673f;
+	--accent-foreground: #ffffff;
+	--destructive: #d1493f;
+	--border: #e0dccf;
+	--input: #f5f2ec;
+	--ring: #127a6f;
+	--sidebar: #14201e;
+	--sidebar-foreground: #eaf3f0;
+	--sidebar-primary: #127a6f;
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #223330;
+	--sidebar-accent-foreground: #eaf3f0;
+	--sidebar-border: #223330;
+	--sidebar-ring: #127a6f;
+
+	/* Semantic colors */
+	--critical: #d1493f;
+	--critical-light: #f7e4e1;
+	--warning: #cf9b34;
+	--warning-light: #faf1e2;
+	--success: #2f9e6f;
+	--success-light: #e6f4ec;
+	--info: #3b7fd4;
+	--info-light: #e7f0fb;
+	--gingiva: #d0647c;
+	/* Dental chart (ToothChart, plan chart) */
+	--chart-enamel: #fffdf8;
+	--chart-outline: #a99f8c;
+	--chart-divider: #d9d1c1;
+	--chart-root: #f1eadc;
+	--chart-root-outline: #c9bea9;
+	--chart-absent: #c8c0b0;
+	--chart-guide: #e6e0d3;
+	--chart-label: #8b929a;
+	--chart-multi: #7c5cd0;
+
+	/* Procedure types */
+	--proc-endo: #7c5cd0;
+	--proc-perio: #2bb39c;
+	--proc-ortho: #5b8bc1;
+	--proc-prosth: #a89f88;
+	--proc-hygiene: #4fae7a;
+
+	/* Text and surface variants */
+	--text-primary: #14201e;
+	--text-secondary: #4c5560;
+	--text-tertiary: #8b929a;
+	--text-inverse: #eaf3f0;
+	--text-muted: #a2a8ae;
+	--surface-primary: #fffdf9;
+	--surface-secondary: #f5f2ec;
+	--surface-tertiary: #eceadf;
+	--surface-inverse: #14201e;
+	--border-subtle: #ede8dd;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		/* Dark mode — inverted palette */
+		--background: #1a1f23;
+		--foreground: #eaf3f0;
+		--card: #242b31;
+		--card-foreground: #eaf3f0;
+		--popover: #242b31;
+		--popover-foreground: #eaf3f0;
+		--primary: #2bb39c;
+		--primary-foreground: #14201e;
+		--secondary: #2d3540;
+		--secondary-foreground: #eaf3f0;
+		--muted: #2d3540;
+		--muted-foreground: #8a919a;
+		--accent: #e8a880;
+		--accent-foreground: #14201e;
+		--destructive: #f4a9a1;
+		--border: #3d4851;
+		--input: #242b31;
+		--ring: #2bb39c;
+		--sidebar: #14201e;
+		--sidebar-foreground: #eaf3f0;
+		--sidebar-primary: #2bb39c;
+		--sidebar-primary-foreground: #14201e;
+		--sidebar-accent: #223330;
+		--sidebar-accent-foreground: #eaf3f0;
+		--sidebar-border: #223330;
+		--sidebar-ring: #2bb39c;
+
+		/* Semantic colors (dark) */
+		--critical: #f4a9a1;
+		--critical-light: #3d2423;
+		--warning: #e8c68a;
+		--warning-light: #3d3420;
+		--success: #7ec9a4;
+		--success-light: #1f3c2f;
+		--info: #8db8e8;
+		--info-light: #1f2f3f;
+		--gingiva: #e891a3;
+		/* Dental chart (ToothChart, plan chart) */
+		--chart-enamel: #2f383f;
+		--chart-outline: #7f8c96;
+		--chart-divider: #4a565f;
+		--chart-root: #283037;
+		--chart-root-outline: #56626b;
+		--chart-absent: #55616a;
+		--chart-guide: #333d45;
+		--chart-label: #8a919a;
+		--chart-multi: #a996e6;
+
+		/* Text and surface variants (dark) */
+		--text-primary: #eaf3f0;
+		--text-secondary: #b5bcc5;
+		--text-tertiary: #8a919a;
+		--text-inverse: #14201e;
+		--text-muted: #7a8290;
+		--surface-primary: #1a1f23;
+		--surface-secondary: #242b31;
+		--surface-tertiary: #2d3540;
+		--surface-inverse: #eaf3f0;
+		--border-subtle: #2d3540;
+	}
+}
+
+.dark {
+	--background: #1a1f23;
+	--foreground: #eaf3f0;
+	--card: #242b31;
+	--card-foreground: #eaf3f0;
+	--popover: #242b31;
+	--popover-foreground: #eaf3f0;
+	--primary: #2bb39c;
+	--primary-foreground: #14201e;
+	--secondary: #2d3540;
+	--secondary-foreground: #eaf3f0;
+	--muted: #2d3540;
+	--muted-foreground: #8a919a;
+	--accent: #e8a880;
+	--accent-foreground: #14201e;
+	--destructive: #f4a9a1;
+	--border: #3d4851;
+	--input: #242b31;
+	--ring: #2bb39c;
+	--sidebar: #14201e;
+	--sidebar-foreground: #eaf3f0;
+	--sidebar-primary: #2bb39c;
+	--sidebar-primary-foreground: #14201e;
+	--sidebar-accent: #223330;
+	--sidebar-accent-foreground: #eaf3f0;
+	--sidebar-border: #223330;
+	--sidebar-ring: #2bb39c;
+
+	--critical: #f4a9a1;
+	--critical-light: #3d2423;
+	--warning: #e8c68a;
+	--warning-light: #3d3420;
+	--success: #7ec9a4;
+	--success-light: #1f3c2f;
+	--info: #8db8e8;
+	--info-light: #1f2f3f;
+	--gingiva: #e891a3;
+	/* Dental chart (ToothChart, plan chart) */
+	--chart-enamel: #2f383f;
+	--chart-outline: #7f8c96;
+	--chart-divider: #4a565f;
+	--chart-root: #283037;
+	--chart-root-outline: #56626b;
+	--chart-absent: #55616a;
+	--chart-guide: #333d45;
+	--chart-label: #8a919a;
+	--chart-multi: #a996e6;
+
+	--text-primary: #eaf3f0;
+	--text-secondary: #b5bcc5;
+	--text-tertiary: #8a919a;
+	--text-inverse: #14201e;
+	--text-muted: #7a8290;
+	--surface-primary: #1a1f23;
+	--surface-secondary: #242b31;
+	--surface-tertiary: #2d3540;
+	--surface-inverse: #eaf3f0;
+	--border-subtle: #2d3540;
+}
+
+/* User theme toggle overrides */
+:root[data-theme="light"] {
+	--background: #fffdf9;
+	--foreground: #14201e;
+	--card: #fffdf9;
+	--card-foreground: #14201e;
+	--popover: #fffdf9;
+	--popover-foreground: #14201e;
+	--primary: #127a6f;
+	--primary-foreground: #ffffff;
+	--secondary: #f5f2ec;
+	--secondary-foreground: #14201e;
+	--muted: #f5f2ec;
+	--muted-foreground: #4c5560;
+	--accent: #c2673f;
+	--accent-foreground: #ffffff;
+	--destructive: #d1493f;
+	--border: #e0dccf;
+	--input: #f5f2ec;
+	--ring: #127a6f;
+	--sidebar: #14201e;
+	--sidebar-foreground: #eaf3f0;
+	--sidebar-primary: #127a6f;
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #223330;
+	--sidebar-accent-foreground: #eaf3f0;
+	--sidebar-border: #223330;
+	--sidebar-ring: #127a6f;
+
+	--critical: #d1493f;
+	--critical-light: #f7e4e1;
+	--warning: #cf9b34;
+	--warning-light: #faf1e2;
+	--success: #2f9e6f;
+	--success-light: #e6f4ec;
+	--info: #3b7fd4;
+	--info-light: #e7f0fb;
+	--gingiva: #d0647c;
+	/* Dental chart (ToothChart, plan chart) */
+	--chart-enamel: #fffdf8;
+	--chart-outline: #a99f8c;
+	--chart-divider: #d9d1c1;
+	--chart-root: #f1eadc;
+	--chart-root-outline: #c9bea9;
+	--chart-absent: #c8c0b0;
+	--chart-guide: #e6e0d3;
+	--chart-label: #8b929a;
+	--chart-multi: #7c5cd0;
+
+	--text-primary: #14201e;
+	--text-secondary: #4c5560;
+	--text-tertiary: #8b929a;
+	--text-inverse: #eaf3f0;
+	--text-muted: #a2a8ae;
+	--surface-primary: #fffdf9;
+	--surface-secondary: #f5f2ec;
+	--surface-tertiary: #eceadf;
+	--surface-inverse: #14201e;
+	--border-subtle: #ede8dd;
+}
+
+:root[data-theme="dark"] {
+	--background: #1a1f23;
+	--foreground: #eaf3f0;
+	--card: #242b31;
+	--card-foreground: #eaf3f0;
+	--popover: #242b31;
+	--popover-foreground: #eaf3f0;
+	--primary: #2bb39c;
+	--primary-foreground: #14201e;
+	--secondary: #2d3540;
+	--secondary-foreground: #eaf3f0;
+	--muted: #2d3540;
+	--muted-foreground: #8a919a;
+	--accent: #e8a880;
+	--accent-foreground: #14201e;
+	--destructive: #f4a9a1;
+	--border: #3d4851;
+	--input: #242b31;
+	--ring: #2bb39c;
+	--sidebar: #14201e;
+	--sidebar-foreground: #eaf3f0;
+	--sidebar-primary: #2bb39c;
+	--sidebar-primary-foreground: #14201e;
+	--sidebar-accent: #223330;
+	--sidebar-accent-foreground: #eaf3f0;
+	--sidebar-border: #223330;
+	--sidebar-ring: #2bb39c;
+
+	--critical: #f4a9a1;
+	--critical-light: #3d2423;
+	--warning: #e8c68a;
+	--warning-light: #3d3420;
+	--success: #7ec9a4;
+	--success-light: #1f3c2f;
+	--info: #8db8e8;
+	--info-light: #1f2f3f;
+	--gingiva: #e891a3;
+	/* Dental chart (ToothChart, plan chart) */
+	--chart-enamel: #2f383f;
+	--chart-outline: #7f8c96;
+	--chart-divider: #4a565f;
+	--chart-root: #283037;
+	--chart-root-outline: #56626b;
+	--chart-absent: #55616a;
+	--chart-guide: #333d45;
+	--chart-label: #8a919a;
+	--chart-multi: #a996e6;
+
+	--text-primary: #eaf3f0;
+	--text-secondary: #b5bcc5;
+	--text-tertiary: #8a919a;
+	--text-inverse: #14201e;
+	--text-muted: #7a8290;
+	--surface-primary: #1a1f23;
+	--surface-secondary: #242b31;
+	--surface-tertiary: #2d3540;
+	--surface-inverse: #eaf3f0;
+	--border-subtle: #2d3540;
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+	html,
+	body {
+		height: 100%;
+		overflow: hidden;
+	}
+	body {
+		@apply bg-background text-foreground;
+	}
+}

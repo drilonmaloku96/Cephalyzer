@@ -8,12 +8,27 @@ Professional orthodontic X-ray analysis application with complete measurement su
 
 ```
 /home/drilon/App-Vite/
-├── vite-project/          # Main React application (Vite + TypeScript)
+├── desktop/               # Desktop app 2.x (Svelte + Electron) — see below
+├── vite-project/          # Web app and desktop app 1.x (React, Vite + TypeScript)
 ├── landing-page/          # Marketing website (Next.js 16)
 ├── deploy.sh              # Automated deployment script
 ├── DEPLOYMENT.md          # Detailed deployment guide
 └── Cephalyzer Logo.JPEG   # Official logo (402x396px)
 ```
+
+## Desktop app 2.x (`desktop/`)
+
+Standalone macOS app: the cephalometric tool from DentVault, with its own handling of files and folders. Open an X-ray (PNG, JPG, GIF, TIFF), a `.ceph` analysis or a whole folder; the analysis is saved automatically as a `.ceph` file next to the X-ray. Analyses, templates and settings of version 1.x carry over.
+
+```bash
+cd desktop
+npm install
+npm start            # build and run
+npm test             # drives the real app in a temporary profile
+npm run dist:mac     # DMGs for Apple silicon and Intel in dist-electron/
+```
+
+The analysis tool itself is shared with DentVault and copied by `npm run sync` (see `desktop/scripts/sync-from-dentvault.mjs`); don't edit those files here. The app's own parts are `src/views`, `src/lib/standalone` and `electron/`.
 
 ## Quick Start
 

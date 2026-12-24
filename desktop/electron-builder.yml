@@ -1,0 +1,33 @@
+appId: com.cephalometric.analyzer
+productName: Cephalometric Analyzer
+directories:
+  output: dist-electron
+  buildResources: assets
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+electronLanguages: [en]
+fileAssociations:
+  - ext: ceph
+    name: Cephalometric Analysis
+    description: Cephalometric Analysis File
+    role: Editor
+mac:
+  category: public.app-category.medical
+  icon: assets/icon.png
+  # No Apple developer certificate: signed ad hoc, which Apple silicon needs to run it at all
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  target: [dmg]
+  artifactName: Cephalyzer-${arch}-v${version}.${ext}
+  darkModeSupport: true
+dmg:
+  title: Cephalyzer ${version}
+win:
+  icon: assets/icon.png
+  target: [nsis, portable]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
