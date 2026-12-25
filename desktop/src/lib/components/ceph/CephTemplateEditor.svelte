@@ -595,7 +595,8 @@
 	<p class="mb-4 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">{t.lockedStandard}</p>
 {/if}
 
-<div class="grid items-start gap-4 lg:grid-cols-2">
+<div class="@container">
+<div class="grid items-start gap-4 @min-[720px]:grid-cols-2">
 	<!-- ── Points ── -->
 	<section class="overflow-hidden rounded-lg border border-border bg-card">
 		{@render sectionHead(t.points, nonFreehand.length, pointFormOpen, structureLocked ? null : () => { pointFormOpen = !pointFormOpen; resetPointForm(); })}
@@ -916,3 +917,4 @@
 		/>
 	{/key}
 {/if}
+</div>

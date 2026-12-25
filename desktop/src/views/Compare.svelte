@@ -10,7 +10,7 @@
 	import { onMount } from 'svelte';
 	import type { CephMeasurementGroup, CephMeasurementStatus } from '$lib/types';
 	import { prefs } from '$lib/stores/prefs.svelte';
-	import { baseName, dirOf, fileName as nameOf, joinPath, safeFileName } from '$lib/services/files';
+	import { baseName, dirOf, fileName as nameOf, joinPath, safeFileName, showPdf } from '$lib/services/files';
 	import { formatDate, toLocalISODate } from '$lib/utils';
 	import { i18n } from '$lib/i18n';
 	import { compareSource, readForComparison, samePatientInFolder, type ComparedAnalysis } from '$lib/standalone/store';
@@ -30,6 +30,9 @@
 	} from '$lib/services/ceph/comparison';
 	import { IMAGE_H, IMAGE_W, generateComparisonPdf } from '$lib/services/ceph/comparison-pdf';
 	import FullScreenView from '$lib/components/ui/FullScreenView.svelte';
+	import '$lib/components/ceph/glass.css';
+	import CephCompareSides from '$lib/components/ceph/CephCompareSides.svelte';
+	import CephToolIcon from '$lib/components/ceph/CephToolIcon.svelte';
 	import CephCompareCanvas from '$lib/components/ceph/CephCompareCanvas.svelte';
 	import { Button } from '$lib/components/ui/button';
 
@@ -200,6 +203,7 @@
 			});
 			await window.desktop.writeBase64(path, base64);
 			feedback = { kind: 'success', text: t.generated.replace('{file}', nameOf(path)), pdf: path };
+			await showPdf(path);
 		} catch (e) {
 			console.error('Comparison PDF failed:', e);
 			feedback = { kind: 'error', text: t.generateFailed };
@@ -240,18 +244,18 @@
 	}
 
 	const segBtn = 'px-3 py-1.5 text-xs font-medium transition-colors';
-	const card = 'rounded-lg border border-border bg-card';
+	const card = 'ceph-glass solid overflow-hidden';
 </script>
 
-<FullScreenView open={true} title="{t.title}{patientName ? ` — ${patientName}` : ''}" {onClose}>
+<FullScreenView open={true} class="ceph-ui ceph-tone-compare" title="{t.title}{patientName ? ` — ${patientName}` : ''}" {onClose}>
+	{#snippet icon()}<CephToolIcon tool="compare" />{/snippet}
 	{#snippet actions()}
-		<div class="flex overflow-hidden rounded-md border border-border" role="tablist">
+		<div class="flex overflow-hidden rounded-[11px] border border-border [&>button]:!rounded-none" role="tablist">
 			<button type="button" role="tab" aria-selected={mode === 'two'} class="{segBtn} {mode === 'two' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}" onclick={() => (mode = 'two')}>{t.modeTwo}</button>
 			<button type="button" role="tab" aria-selected={mode === 'trend'} class="{segBtn} border-l border-border {mode === 'trend' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}" onclick={() => (mode = 'trend')}>{t.modeTrend}</button>
 		</div>
 		<Button variant="outline" size="sm" onclick={pickFiles}>{ta.addFiles}</Button>
 		{#if mode === 'two'}
-			<Button variant="outline" size="sm" onclick={swap} disabled={!both}>⇄ {t.swap}</Button>
 			<Button size="sm" onclick={generatePdf} disabled={!both || generating}>{generating ? t.generating : t.generatePdf}</Button>
 		{/if}
 	{/snippet}
@@ -269,47 +273,36 @@
 			{#if patientNames.length > 1}
 				<p class="rounded-md border border-warning/40 bg-warning-light/50 px-3 py-2 text-xs text-warning">{ta.differentPatients.replace('{names}', patientNames.join(' · '))}</p>
 			{/if}
+			<CephCompareSides {sources} bind:visible onSwap={swap}>
+				{#snippet picker(i)}
+					<select
+						class="h-9 w-full rounded-xl border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary/60"
+						aria-label={i === 0 ? t.first : t.second}
+						value={sources[i]?.key ?? ''}
+						onchange={(e) => {
+							const el = e.currentTarget as HTMLSelectElement;
+							const picked = el.value;
+							// The list keeps showing what is compared until a file was chosen
+							if (picked === FILE_OPTION) el.value = sources[i]?.key ?? '';
+							void setSide(i, picked);
+						}}
+					>
+						<option value="">{t.choose}</option>
+						{#each analyses as x (x.entry.id)}
+							<option value={String(x.entry.id)}>{optionLabel(x)}</option>
+						{/each}
+						<option value={FILE_OPTION}>{t.fromFile}</option>
+					</select>
+				{/snippet}
+			</CephCompareSides>
+			{#if analyses.length < 2}
+				<p class="text-xs text-muted-foreground">{t.onlyOne}</p>
+			{/if}
 			<div class="grid items-start gap-4 lg:grid-cols-[1fr_300px]">
 				<div class="h-[58vh] min-h-[340px]">
 					<CephCompareCanvas {layers} {alignment} bind:zoom {labels} {legend} />
 				</div>
 				<aside class="flex flex-col gap-3">
-					<section class="{card} p-3">
-						<h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.tracings}</h3>
-						{#each [0, 1] as i (i)}
-							<div class="mb-2.5 last:mb-0">
-								<div class="mb-1 flex items-center gap-2">
-									<span class="h-1 w-4 rounded" style="background: {COMPARE_COLORS[i]};"></span>
-									<span class="text-xs font-medium text-foreground">{i === 0 ? t.first : t.second}</span>
-									<label class="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
-										<input type="checkbox" bind:checked={visible[i]} class="accent-primary" disabled={!sources[i]} />
-										{i18n.t.cephEditor.show}
-									</label>
-								</div>
-								<select
-									class="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary/60"
-									aria-label={i === 0 ? t.first : t.second}
-									value={sources[i]?.key ?? ''}
-									onchange={(e) => {
-										const el = e.currentTarget as HTMLSelectElement;
-										const picked = el.value;
-										// The list keeps showing what is compared until a file was chosen
-										if (picked === FILE_OPTION) el.value = sources[i]?.key ?? '';
-										void setSide(i, picked);
-									}}
-								>
-									<option value="">{t.choose}</option>
-									{#each analyses as x (x.entry.id)}
-										<option value={String(x.entry.id)}>{optionLabel(x)}</option>
-									{/each}
-									<option value={FILE_OPTION}>{t.fromFile}</option>
-								</select>
-							</div>
-						{/each}
-						{#if analyses.length < 2}
-							<p class="mt-2 text-[11px] text-muted-foreground">{t.onlyOne}</p>
-						{/if}
-					</section>
 					<section class="{card} p-3">
 						<h3 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.superimposition}</h3>
 						<p class="mb-2 text-[11px] text-muted-foreground">{t.superimpositionHint}</p>

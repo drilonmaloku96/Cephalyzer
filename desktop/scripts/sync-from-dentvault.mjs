@@ -39,6 +39,9 @@ const files = [
 	'src/utif.d.ts',
 ];
 for (const f of files) write(f, read(f));
+// What DentVault no longer has goes here, too
+for (const dir of ['src/lib/services/ceph', 'src/lib/components/ceph'])
+	for (const f of fs.readdirSync(path.join(here, dir))) if (!files.includes(`${dir}/${f}`)) fs.rmSync(path.join(here, dir, f));
 
 const between = (text, start, end, what) => {
 	const a = text.indexOf(start);

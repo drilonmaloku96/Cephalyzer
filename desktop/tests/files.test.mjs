@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, drawXray, errors, f, launch, openFile, openNew, place, snap, step, tmp, wait } from './harness.mjs';
+import { answer, drawXray, errors, f, launch, openFile, openNew, place, shownPdfs, snap, step, tmp, wait } from './harness.mjs';
 
 const read = (n) => JSON.parse(fs.readFileSync(f(n), 'utf8'));
 const placed = (n) => Object.keys(read(n).dentvault.landmarks).length;
@@ -36,6 +36,7 @@ try {
 		await answer(app, { save: f('cmp.pdf') });
 		await page.getByRole('button', { name: 'Generate PDF' }).click();
 		await wait('comparison PDF', () => fs.existsSync(f('cmp.pdf')));
+		await wait('PDF opened by itself', async () => (await shownPdfs(app)).join() === f('cmp.pdf'));
 		await page.getByRole('tab', { name: 'Over time' }).click();
 		await page.getByText('Measurements over time').waitFor();
 		await snap(page, 'trend');
@@ -96,8 +97,8 @@ try {
 		assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
 		await page.keyboard.press('Escape');
 		await page.keyboard.press('Escape');
-		await page.getByRole('heading', { name: 'Recent' }).waitFor();
-		await snap(page, 'home-recent');
+		await page.getByRole('button', { name: 'Choose folder…' }).waitFor();
+		await snap(page, 'home');
 	});
 
 	const unexpected = errors.filter((e) => !/not readable|not a readable|Saving the analysis failed/.test(e));

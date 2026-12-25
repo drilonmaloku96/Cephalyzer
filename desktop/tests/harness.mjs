@@ -17,6 +17,11 @@ export const launch = async (...args) => {
 		...(packaged ? { executablePath: packaged } : {}),
 		args: [...(packaged ? [] : [root]), `--user-data-dir=${profile}`, ...args],
 	});
+	// PDFs open by themselves after an export: note which, don't start the viewer
+	await app.evaluate(({ shell }) => {
+		globalThis.shownPdfs = [];
+		shell.openPath = async (p) => (globalThis.shownPdfs.push(p), '');
+	});
 	const page = await app.firstWindow();
 	page.setDefaultTimeout(5000);
 	page.on('pageerror', (e) => errors.push(String(e)));
@@ -25,6 +30,7 @@ export const launch = async (...args) => {
 	await page.waitForFunction(() => document.querySelector('#app')?.children.length);
 	return { app, page };
 };
+export const shownPdfs = (app) => app.evaluate(() => globalThis.shownPdfs);
 export const errors = [];
 let shot = 0;
 export const snap = async (page, name) => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, `${String(++shot).padStart(2, '0')}-${name}.png`) });

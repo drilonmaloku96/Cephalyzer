@@ -28,3 +28,12 @@ export const exists = async (path: string) => (await window.desktop.stat(path)) 
 
 /** Letters of any script stay; what file systems don't allow goes. */
 export const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, '_').replace(/^\.+/, '').trim();
+
+/** Shows a PDF that was just written in the system viewer. It is saved either way, so a viewer that won't start is only logged. */
+export async function showPdf(path: string): Promise<void> {
+	try {
+		await window.desktop.openPath(path);
+	} catch (e) {
+		console.error('PDF could not be opened:', e);
+	}
+}

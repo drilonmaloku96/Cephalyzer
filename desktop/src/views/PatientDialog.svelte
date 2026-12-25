@@ -49,7 +49,7 @@
 		if (!o && !saved) onCancel?.();
 	}}
 >
-	<DialogContent class="max-w-[400px] sm:max-w-[400px]">
+	<DialogContent class="ceph-glass max-w-[400px] sm:max-w-[400px]">
 		<DialogHeader>
 			<DialogTitle>{t.title}</DialogTitle>
 			<DialogDescription>{t.newHint}</DialogDescription>

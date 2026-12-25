@@ -1,0 +1,193 @@
+/*
+ * "Liquid glass" look of the cephalometric tool (Dec 2026) — DentVault's ceph views and
+ * Cephalyzer. Opt-in by class, so no other screen changes:
+ *   .ceph-ui           the view (FullScreenView class): coloured backdrop, floating header
+ *   .ceph-glass        a glass surface (panel, bar, dialog)
+ *   .ceph-tone-*       a tool's own colour: editor = violet, compare = blue, harmony = amber.
+ *                      It replaces --primary, so everything inside follows.
+ * Glass lying on the X-ray also carries `dark`: the picture is dark in both themes.
+ */
+.ceph-ui {
+	--glass: rgb(255 255 255 / 0.62);
+	--glass-strong: rgb(255 255 255 / 0.9);
+	--glass-edge: rgb(255 255 255 / 0.85);
+	--glass-line: rgb(20 40 45 / 0.12);
+	--glass-shadow: 0 10px 34px rgb(30 50 60 / 0.16);
+	--border: rgb(20 40 45 / 0.14);
+	/* Hover of outline buttons: a tint, not the app's orange */
+	--accent: rgb(20 40 45 / 0.09);
+	--accent-foreground: var(--foreground);
+	background:
+		radial-gradient(60rem 40rem at 4% -8%, rgb(45 179 156 / 0.26), transparent 65%),
+		radial-gradient(52rem 38rem at 100% 0%, rgb(96 140 250 / 0.22), transparent 65%),
+		radial-gradient(56rem 40rem at 70% 110%, rgb(160 120 250 / 0.18), transparent 65%), #eff4f4;
+}
+.dark .ceph-ui,
+.ceph-ui .dark,
+.dark .ceph-glass,
+.dark.ceph-glass {
+	--glass: rgb(30 40 47 / 0.58);
+	--glass-strong: rgb(24 32 38 / 0.92);
+	--glass-edge: rgb(255 255 255 / 0.2);
+	--glass-line: rgb(255 255 255 / 0.13);
+	--glass-shadow: 0 14px 40px rgb(0 0 0 / 0.42);
+	--border: rgb(255 255 255 / 0.13);
+	--muted: rgb(255 255 255 / 0.1);
+	--muted-foreground: #a9b5bb;
+	--input: rgb(255 255 255 / 0.26);
+	--accent: rgb(255 255 255 / 0.14);
+	--accent-foreground: var(--foreground);
+}
+.dark .ceph-ui {
+	background:
+		radial-gradient(60rem 40rem at 4% -8%, rgb(43 179 156 / 0.24), transparent 65%),
+		radial-gradient(52rem 38rem at 100% 0%, rgb(70 110 235 / 0.24), transparent 65%),
+		radial-gradient(56rem 40rem at 70% 110%, rgb(130 85 230 / 0.2), transparent 65%), #0e1418;
+}
+
+.ceph-glass,
+.ceph-ui > header {
+	background: var(--glass);
+	-webkit-backdrop-filter: blur(22px) saturate(170%);
+	backdrop-filter: blur(22px) saturate(170%);
+	border: 1px solid var(--glass-line);
+	border-radius: 18px;
+	box-shadow:
+		inset 0 1px 0 var(--glass-edge),
+		var(--glass-shadow);
+}
+/* Dense tables and forms: hardly see-through */
+.ceph-glass.solid {
+	background: var(--glass-strong);
+}
+.ceph-ui > header {
+	position: relative;
+	z-index: 1;
+	height: 52px;
+	margin: 10px 10px 0;
+	padding: 0 12px;
+}
+.ceph-ui > header button,
+.ceph-ui > header select {
+	border-radius: 11px;
+}
+
+/* A dialog is outside the view, so it brings its own values */
+.ceph-glass[role='dialog'] {
+	--glass-line: rgb(20 40 45 / 0.14);
+	--glass-edge: rgb(255 255 255 / 0.85);
+	--glass-shadow: 0 24px 70px rgb(0 0 0 / 0.3);
+	background: rgb(255 255 255 / 0.88);
+}
+.dark .ceph-glass[role='dialog'] {
+	--glass-line: rgb(255 255 255 / 0.16);
+	--glass-edge: rgb(255 255 255 / 0.2);
+	background: rgb(24 32 38 / 0.86);
+}
+
+/* ── Tool colours ── */
+.ceph-tone-editor {
+	--primary: #7c3aed;
+	--primary-foreground: #fff;
+	--ring: #7c3aed;
+}
+.ceph-tone-compare {
+	--primary: #2563eb;
+	--primary-foreground: #fff;
+	--ring: #2563eb;
+}
+.ceph-tone-harmony {
+	--primary: #b45309;
+	--primary-foreground: #fff;
+	--ring: #b45309;
+}
+.dark .ceph-tone-editor {
+	--primary: #b197fc;
+	--primary-foreground: #1b1030;
+	--ring: #b197fc;
+}
+.dark .ceph-tone-compare {
+	--primary: #6ea8fe;
+	--primary-foreground: #0a1730;
+	--ring: #6ea8fe;
+}
+.dark .ceph-tone-harmony {
+	--primary: #fbbf24;
+	--primary-foreground: #241700;
+	--ring: #fbbf24;
+}
+
+/* Button that opens a tool, and the same badge in the window it opens */
+.ceph-tool {
+	display: inline-flex;
+	height: 34px;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 8px;
+	padding: 0 11px 0 5px;
+	border: 1px solid color-mix(in srgb, var(--primary) 38%, transparent);
+	border-radius: 11px;
+	background: color-mix(in srgb, var(--primary) 13%, transparent);
+	color: var(--foreground);
+	font-size: 12.5px;
+	font-weight: 600;
+	white-space: nowrap;
+	transition: background 140ms;
+}
+.ceph-tool:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+.ceph-tool:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 2px;
+}
+.ceph-tool:disabled {
+	opacity: 0.45;
+}
+.ceph-tool[aria-pressed='true'] {
+	background: color-mix(in srgb, var(--primary) 32%, transparent);
+	border-color: var(--primary);
+}
+.ceph-badge {
+	display: inline-flex;
+	height: 24px;
+	width: 24px;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+/* Coloured edge of a tool's window */
+.ceph-glass.ceph-tone-editor,
+.ceph-glass.ceph-tone-harmony,
+.ceph-ui.ceph-tone-compare > header {
+	border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+}
+.ceph-glass > .panel-bar {
+	border-color: var(--glass-line);
+	background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+/* ── On the X-ray ── */
+.ceph-ui .viewport-bar {
+	border-color: rgb(255 255 255 / 0.14);
+	border-radius: 14px;
+	background: rgb(22 29 34 / 0.6);
+	-webkit-backdrop-filter: blur(18px) saturate(160%);
+	backdrop-filter: blur(18px) saturate(160%);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.16),
+		0 8px 26px rgb(0 0 0 / 0.4);
+}
+.ceph-ui .viewport-bar.solid {
+	background: rgb(22 29 34 / 0.9);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.ceph-ui,
+	.ceph-glass {
+		--glass: var(--glass-strong);
+	}
+}

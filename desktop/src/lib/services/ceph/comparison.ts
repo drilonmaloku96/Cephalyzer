@@ -11,7 +11,7 @@
  * screen dashed on dark, in the PDF solid on white.
  */
 import type { CephAnalysisChartData, CephFreehandDistance, CephLandmark, CephMeasurementGroup, CephMeasurementResult, CephMeasurementStatus, CephTemplate, CephUnit, TimelineEntry } from '$lib/types';
-import type { XY } from './geometry';
+import { smoothPath, type XY } from './geometry';
 import { allPoints, calibrationScale, computeResults } from './analysis';
 import { buildOverlays, type CephOverlayPath } from './overlays';
 
@@ -231,13 +231,7 @@ export function renderComparisonScene(ctx: CanvasRenderingContext2D, o: RenderOp
 		const soft = softTissue(l.file);
 		if (soft.length > 2) {
 			ctx.setLineDash([]);
-			ctx.beginPath();
-			ctx.moveTo(soft[0].x, soft[0].y);
-			for (let k = 1; k < soft.length - 1; k++) {
-				ctx.quadraticCurveTo(soft[k].x, soft[k].y, (soft[k].x + soft[k + 1].x) / 2, (soft[k].y + soft[k + 1].y) / 2);
-			}
-			ctx.lineTo(soft[soft.length - 1].x, soft[soft.length - 1].y);
-			ctx.stroke();
+			ctx.stroke(new Path2D(smoothPath(soft)));
 		}
 		ctx.restore();
 	});

@@ -34,3 +34,34 @@ export function perpendicularFoot(p: XY, a: XY, b: XY): XY | null {
 export function distance(a: XY, b: XY): number {
 	return Math.hypot(b.x - a.x, b.y - a.y);
 }
+
+/**
+ * Smooth SVG path THROUGH every point, in order (centripetal Catmull–Rom as cubic Béziers) —
+ * the soft-tissue profile on screen, in the PDF and in the comparison. Centripetal spacing keeps
+ * the curve free of loops and bulges where the points are unevenly spaced (forehead vs. lips).
+ * Until Dec 2026 the points were used as Bézier control points, so the line missed all but the
+ * first and the last one.
+ */
+export function smoothPath(points: XY[]): string {
+	const p = points.filter((q, i) => i === 0 || distance(q, points[i - 1]) > 1e-3);
+	if (p.length < 2) return '';
+	let d = `M ${p[0].x} ${p[0].y}`;
+	for (let i = 0; i < p.length - 1; i++) {
+		const [a, b] = [p[i], p[i + 1]];
+		const prev = p[i - 1];
+		const next = p[i + 2];
+		const mid = Math.sqrt(distance(a, b));
+		/** Handle at `at` towards `to`; `beyond` is the neighbour on the other side of `at`. */
+		const handle = (at: XY, to: XY, beyond: XY | undefined): XY => {
+			if (!beyond) return { x: at.x + (to.x - at.x) / 3, y: at.y + (to.y - at.y) / 3 };
+			const e = Math.sqrt(distance(at, beyond));
+			const w = 2 * e * e + 3 * e * mid + mid * mid;
+			const n = 3 * e * (e + mid);
+			return { x: (e * e * to.x - mid * mid * beyond.x + w * at.x) / n, y: (e * e * to.y - mid * mid * beyond.y + w * at.y) / n };
+		};
+		const c1 = handle(a, b, prev);
+		const c2 = handle(b, a, next);
+		d += ` C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${b.x} ${b.y}`;
+	}
+	return d;
+}

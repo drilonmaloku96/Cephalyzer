@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, drawXray, errors, f, files, launch, menu, place, snap, step, tmp, wait } from './harness.mjs';
+import { answer, drawXray, errors, f, files, launch, menu, place, shownPdfs, snap, step, tmp, wait } from './harness.mjs';
 
 const read = (n) => JSON.parse(fs.readFileSync(f(n), 'utf8'));
 const placed = (n) => Object.keys(read(n).dentvault.landmarks).length;
@@ -75,6 +75,7 @@ try {
 		const pdf = fs.readFileSync(f('Anna_Müller_cephalometric-analysis.pdf'));
 		assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
 		assert(pdf.length > 20000);
+		await wait('PDF opened by itself', async () => (await shownPdfs(app)).join() === f('Anna_Müller_cephalometric-analysis.pdf'));
 		assert.equal(read('Anna_Müller_cephalometric-analysis.ceph').patientName, 'Anna Müller');
 		if (process.env.SHOTS) fs.copyFileSync(f('Anna_Müller_cephalometric-analysis.pdf'), path.join(process.env.SHOTS, 'report.pdf'));
 		fs.rmSync(f('Anna_Müller_cephalometric-analysis.ceph'));
@@ -114,7 +115,8 @@ try {
 		await page.keyboard.press('Escape');
 		await page.getByText('Saved templates').waitFor();
 		assert.equal(await page.getByText('Standard', { exact: false }).count() > 1, true);
-		await page.keyboard.press('Escape');
+		await page.getByRole('button', { name: 'Close', exact: true }).last().click();
+		await page.getByText('Saved templates').waitFor({ state: 'detached' });
 		await page.getByRole('button', { name: /Anna Müller/ }).waitFor();
 		await snap(page, 'tool-light');
 	});

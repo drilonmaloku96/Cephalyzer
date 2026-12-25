@@ -110,7 +110,7 @@
 
 <div
 	bind:this={box}
-	class="relative h-full w-full overflow-hidden rounded-lg bg-neutral-900 select-none {dragging ? 'cursor-grabbing' : 'cursor-grab'}"
+	class="relative h-full w-full overflow-hidden rounded-[18px] border border-white/15 bg-neutral-900 shadow-xl select-none {dragging ? 'cursor-grabbing' : 'cursor-grab'}"
 	onpointerdown={onDown}
 	onpointermove={onMove}
 	onpointerup={() => (dragging = false)}
@@ -120,7 +120,7 @@
 >
 	<canvas bind:this={canvas} class="absolute inset-0" style="width: {size.w}px; height: {size.h}px;"></canvas>
 
-	<div class="absolute left-3 top-3 rounded-md border border-neutral-700/60 bg-neutral-900/85 px-3 py-2 text-xs text-neutral-200 shadow-lg backdrop-blur-sm">
+	<div class="absolute left-3 top-3 viewport-bar border px-3 py-2 text-xs text-neutral-200">
 		<div class="font-medium tabular-nums">{t.zoom}: {zoom}%</div>
 		<div class="text-[11px] text-neutral-400">{t.zoomHint}</div>
 		<button type="button" class="mt-1 rounded px-1.5 py-0.5 text-[11px] text-neutral-300 hover:bg-white/10 hover:text-white" onclick={resetView}>
@@ -128,7 +128,7 @@
 		</button>
 	</div>
 
-	<div class="absolute right-3 top-3 max-w-[260px] rounded-md border border-neutral-700/60 bg-neutral-900/85 px-3 py-2 text-xs text-neutral-200 shadow-lg backdrop-blur-sm">
+	<div class="absolute right-3 top-3 max-w-[260px] viewport-bar border px-3 py-2 text-xs text-neutral-200">
 		{#each labels as label, i (i)}
 			<div class="flex items-center gap-2 py-0.5">
 				<span class="h-1 w-4 shrink-0 rounded" style="background: {layers[i]?.color};"></span>

@@ -10,8 +10,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { CephAnalysisChartData, CephMeasurementDescription, CephTemplate } from '$lib/types';
 	import { cephTemplates } from '$lib/stores/cephTemplates.svelte';
-	import { prefs } from '$lib/stores/prefs.svelte';
-	import { dirOf, exists, fileName as nameOf, joinPath } from '$lib/services/files';
+	import { dirOf, exists, fileName as nameOf, joinPath, showPdf } from '$lib/services/files';
 	import { formatDate } from '$lib/utils';
 	import { i18n } from '$lib/i18n';
 	import {
@@ -29,11 +28,14 @@
 	import { prepareEmbeddedImage, saveAnalysis, type OpenedAnalysis } from '$lib/standalone/store';
 	import { generateCephPdf, renderTracingImage } from '$lib/services/ceph/ceph-pdf';
 	import { HARMONY_COLUMNS } from '$lib/services/ceph/harmony';
+	import '$lib/components/ceph/glass.css';
 	import FullScreenView from '$lib/components/ui/FullScreenView.svelte';
 	import FloatingPanel from '$lib/components/ui/FloatingPanel.svelte';
 	import ImageViewport from '$lib/components/imaging/ImageViewport.svelte';
 	import CephTracingLayer from '$lib/components/ceph/CephTracingLayer.svelte';
-	import CephLandmarkPanel from '$lib/components/ceph/CephLandmarkPanel.svelte';
+	import CephPointBar from '$lib/components/ceph/CephPointBar.svelte';
+	import CephToolButton from '$lib/components/ceph/CephToolButton.svelte';
+	import CephToolIcon from '$lib/components/ceph/CephToolIcon.svelte';
 	import CephMeasurementsPanel from '$lib/components/ceph/CephMeasurementsPanel.svelte';
 	import HarmonyBoxPanel from '$lib/components/ceph/HarmonyBoxPanel.svelte';
 	import CephDescriptionDialog from '$lib/components/ceph/CephDescriptionDialog.svelte';
@@ -100,7 +102,6 @@
 	let overlayMenuOpen = $state(false);
 	let measureMode = $state(false);
 	let pendingFreehand = $state<XY | null>(null);
-	let landmarksPanelOpen = $state(true);
 	let harmonyOpen = $state(false);
 	let harmonyOffset = $state(0);
 	let includeHarmony = $state(readPref('ceph_pdf_harmony', true));
@@ -233,12 +234,7 @@
 		// This computer's remembered line choice (a view setting — not saved unless something else changes)
 		if (data) for (const l of data.definition.lines) if (l.name in viewPrefs.lines) l.visible = viewPrefs.lines[l.name];
 		activeName = firstUnplaced();
-		if (initial.onDisk) remember();
 	});
-
-	function remember() {
-		if (data) prefs.addRecent({ path: data.file, patient: patientName, date });
-	}
 
 	// ── Autosave ───────────────────────────────────────────────────────────────
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -282,7 +278,6 @@
 			savedAt = new Date();
 			saveError = false;
 			onDisk = true;
-			remember();
 			return true;
 		} catch (e) {
 			console.error('Saving the analysis failed:', e);
@@ -398,15 +393,16 @@
 		if (isCalibration(name) && data.calibrationMm === null && CALIBRATION_POINTS.every((n) => data!.landmarks[n])) {
 			data.calibrationMm = DEFAULT_CALIBRATION_MM;
 		}
-		if (replacing) {
+		if (replacing && !resume) {
 			// Re-placing a landmark takes one click, then it's back to the selection tool (classic)
 			activeName = null;
 			selected = name;
 		} else {
 			// Guided sequence: on to the next unplaced landmark
 			activeName = firstUnplaced();
-			selected = null;
+			selected = activeName ? null : name;
 		}
+		resume = false;
 		scheduleSave();
 	}
 
@@ -488,6 +484,7 @@
 	}
 
 	function activate(name: string) {
+		resume = false;
 		measureMode = false;
 		pendingFreehand = null;
 		activeName = name;
@@ -497,6 +494,15 @@
 	/** Clicking (or dragging) a placed landmark on the image only selects it — it is not armed for re-placement. */
 	function selectLandmark(name: string) {
 		selected = name;
+	}
+
+	/** Back in the sequence: the landmark before the active one, to be placed again — then on with the open ones. */
+	let resume = false;
+	function backOne() {
+		if (!order.length) return;
+		const i = activeName ? order.indexOf(activeName) : 0;
+		activate(order[i <= 0 ? order.length - 1 : i - 1]);
+		resume = true;
 	}
 
 	function skipActive() {
@@ -641,7 +647,6 @@
 	}
 
 	function placeFromEditor(name: string) {
-		landmarksPanelOpen = true;
 		skipped.delete(name);
 		activate(name);
 	}
@@ -812,6 +817,7 @@
 				files.push(nameOf(copy));
 			}
 			feedback = { kind: 'success', text: i18n.t.export.done.replace('{files}', files.join(', ')), pdf };
+			if (pdf) await showPdf(pdf);
 		} finally {
 			generating = false;
 		}
@@ -835,7 +841,7 @@
 	const chromeBtn = 'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors';
 </script>
 
-<FullScreenView open={active} title={titleName} scroll={false} onClose={goBack}>
+<FullScreenView open={active} title={titleName} class="ceph-ui" scroll={false} onClose={goBack}>
 		{#snippet actions()}
 			{#if data}
 				<button
@@ -849,10 +855,10 @@
 					<span class="shrink-0 text-muted-foreground">· {formatDate(date)}</span>
 				</button>
 				<label class="flex items-center gap-2 text-xs text-muted-foreground">
-					<span class="hidden xl:inline">{t.template}</span>
+					<span class="hidden min-[1400px]:inline">{t.template}</span>
 					<select
 						aria-label={t.template}
-						class="h-8 max-w-[170px] xl:max-w-[260px] rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring/40"
+						class="h-8 max-w-[150px] min-[1140px]:max-w-[190px] min-[1400px]:max-w-[260px] rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring/40"
 						value={data.templateId}
 						onchange={(e) => changeTemplate((e.currentTarget as HTMLSelectElement).value)}
 					>
@@ -864,38 +870,27 @@
 						{/each}
 					</select>
 				</label>
-				<Button
-					variant="outline"
-					size="sm"
-					onclick={() => (configOpen = true)}
+				<CephToolButton
+					tool="editor"
+					label={i18n.t.cephEditor.openEditor}
+					pressed={configOpen}
+					dot={templateMatches ? '' : i18n.t.cephEditor.unsaved}
 					title={templateMatches ? i18n.t.cephEditor.openEditor : `${i18n.t.cephEditor.openEditor} — ${i18n.t.cephEditor.unsaved}`}
-					aria-label={i18n.t.cephEditor.openEditor}
-				>
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5"><line x1="4" x2="4" y1="21" y2="14" /><line x1="4" x2="4" y1="10" y2="3" /><line x1="12" x2="12" y1="21" y2="12" /><line x1="12" x2="12" y1="8" y2="3" /><line x1="20" x2="20" y1="21" y2="16" /><line x1="20" x2="20" y1="12" y2="3" /><line x1="2" x2="6" y1="14" y2="14" /><line x1="10" x2="14" y1="8" y2="8" /><line x1="18" x2="22" y1="16" y2="16" /></svg>
-					<span class="hidden xl:inline">{i18n.t.cephEditor.openEditor}</span>
-					{#if !templateMatches}<span class="h-1.5 w-1.5 rounded-full bg-warning" aria-label={i18n.t.cephEditor.unsaved}></span>{/if}
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
+					onclick={() => (configOpen = !configOpen)}
+				/>
+				<CephToolButton
+					tool="compare"
+					label={i18n.t.cephCompare.compareButton}
+					title={i18n.t.cephCompare.compareHint}
 					disabled={!onDisk}
 					onclick={async () => {
 						if (await flush()) onCompare();
 					}}
-					title={i18n.t.cephCompare.compareHint}
-					aria-label={i18n.t.cephCompare.compareButton}
-				>
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5"><circle cx="9" cy="12" r="6" /><circle cx="15" cy="12" r="6" /></svg>
-					<span class="hidden xl:inline">{i18n.t.cephCompare.compareButton}</span>
-				</Button>
-				<Button variant={harmonyOpen ? 'secondary' : 'outline'} size="sm" onclick={() => (harmonyOpen = !harmonyOpen)}>{t.harmonyBox}</Button>
+				/>
+				<CephToolButton tool="harmony" label={t.harmonyBox} pressed={harmonyOpen} onclick={() => (harmonyOpen = !harmonyOpen)} />
 				<Button variant="outline" size="sm" onclick={showInFinder} title={t.showInFinder} aria-label={t.showInFinder}>
 					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
-					<span class="hidden xl:inline">{t.showInFinder}</span>
 				</Button>
-				{#if !landmarksPanelOpen}
-					<Button variant="outline" size="sm" onclick={() => (landmarksPanelOpen = true)}>{t.landmarks}</Button>
-				{/if}
 				<Button
 					variant={sidebarOpen ? 'outline' : 'secondary'}
 					size="sm"
@@ -909,10 +904,10 @@
 			{/if}
 		{/snippet}
 
-		<div class="flex-1 min-h-0 flex">
+		<div class="flex min-h-0 flex-1 gap-2.5 p-2.5">
 			<!-- Pointer-following code of the landmark being placed, so it is always clear which one a click places -->
 			<div
-				class="relative flex-1 min-w-0 min-h-0 flex"
+				class="relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-[18px] border border-white/15 shadow-xl"
 				role="presentation"
 				onpointermove={onStagePointer}
 				onpointerleave={() => (pointer = null)}
@@ -929,7 +924,7 @@
 					adjustRange={[0, 200]}
 					keyboard={!configOpen}
 					bind:loupeRadius
-					hintText={measureMode ? t.measureActiveHint : t.viewerHints}
+					reserveBottom={104}
 					onImageClick={handleImageClick}
 				>
 					{#snippet children(k)}
@@ -958,9 +953,32 @@
 							/>
 						{/if}
 					{/snippet}
+					{#snippet bottomChrome()}
+						{#if data && definition}
+							<CephPointBar
+								{definition}
+								landmarks={data.landmarks}
+								{activeName}
+								{skipped}
+								calibrationMm={data.calibrationMm}
+								{scale}
+								{constructed}
+								measuring={measureMode}
+								onActivate={activate}
+								onBack={backOne}
+								onSkip={skipActive}
+								onCalibrationMm={setCalibrationMm}
+								onSkipCalibration={skipCalibration}
+								onRecalibrate={recalibrate}
+								onStop={stopPlacing}
+								onContinue={continuePlacing}
+								onClearAll={clearAll}
+							/>
+						{/if}
+					{/snippet}
 					{#snippet overlayChrome()}
 						<div class="absolute top-3 left-3 z-10 flex items-center gap-2" data-viewport-chrome>
-							<div class="flex overflow-hidden rounded-md border border-neutral-700/60 bg-neutral-900/90 backdrop-blur-sm shadow-lg">
+							<div class="viewport-bar flex overflow-hidden border border-neutral-700/60 text-neutral-300">
 								{#each [{ key: 'points', label: t.layerPoints, k: 'P' }, { key: 'lines', label: t.layerLines, k: 'L' }, { key: 'softTissue', label: t.layerSoftTissue, k: 'T' }, { key: 'overlays', label: t.layerOverlays, k: 'O' }] as const as l (l.key)}
 									<button
 										type="button"
@@ -1004,9 +1022,9 @@
 								onclick={toggleMeasure}
 								title="{t.measure} (M)"
 								aria-pressed={measureMode}
-								class="{chromeBtn} rounded-md border shadow-lg backdrop-blur-sm {measureMode
-									? 'border-emerald-500/60 bg-emerald-900/70 text-emerald-200'
-									: 'border-neutral-700/60 bg-neutral-900/90 text-neutral-300 hover:text-neutral-100'}"
+								class="viewport-bar {chromeBtn} border {measureMode
+									? '!border-emerald-400/70 !bg-emerald-700/60 text-emerald-100'
+									: 'text-neutral-300 hover:text-neutral-100'}"
 							>
 								<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5">
 									<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" /><path d="m14.5 12.5 2-2" /><path d="m11.5 9.5 2-2" /><path d="m8.5 6.5 2-2" /><path d="m17.5 15.5 2-2" />
@@ -1018,7 +1036,7 @@
 								onclick={() => (shortcutsOpen = true)}
 								title="{t.shortcutsTitle} (?)"
 								aria-label={t.shortcutsTitle}
-								class="flex h-[30px] w-[30px] items-center justify-center rounded-md border border-neutral-700/60 bg-neutral-900/90 text-xs font-semibold text-neutral-300 shadow-lg backdrop-blur-sm hover:text-neutral-100"
+								class="flex h-[30px] w-[30px] items-center justify-center viewport-bar border text-xs font-semibold text-neutral-300 hover:text-neutral-100"
 							>
 								?
 							</button>
@@ -1027,7 +1045,7 @@
 							<div
 								data-lines-menu
 								data-viewport-chrome
-								class="absolute top-12 left-3 z-[60] max-h-[60%] w-60 overflow-y-auto rounded-md border border-neutral-700/60 bg-neutral-900/95 p-2 text-xs text-neutral-200 shadow-xl backdrop-blur-sm"
+								class="absolute top-[52px] left-3 z-[60] max-h-[60%] w-60 overflow-y-auto viewport-bar solid border p-2 text-xs text-neutral-200"
 							>
 								<div class="mb-1.5 flex gap-1.5">
 									<button type="button" class="flex-1 rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-700/70" onclick={() => setAllLines(true)}>{t.showAllLines}</button>
@@ -1046,7 +1064,7 @@
 							<div
 								data-overlay-menu
 								data-viewport-chrome
-								class="absolute top-12 left-3 z-[60] w-64 rounded-md border border-neutral-700/60 bg-neutral-900/95 p-2 text-xs text-neutral-200 shadow-xl backdrop-blur-sm"
+								class="absolute top-[52px] left-3 z-[60] w-64 viewport-bar solid border p-2 text-xs text-neutral-200"
 							>
 								<label class="mb-1 flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 font-medium hover:bg-neutral-800">
 									<input type="checkbox" bind:checked={layers.overlays} class="accent-primary" />
@@ -1067,16 +1085,9 @@
 								</div>
 							</div>
 						{/if}
-						{#if measureMode}
-							<!-- Classic measure-tool indicator -->
-							<div class="absolute top-14 right-3 z-10 flex items-center gap-2 rounded-md border border-emerald-700/50 bg-neutral-900/90 px-3 py-1.5 text-xs text-emerald-200 shadow-lg backdrop-blur-sm">
-								<span class="h-2 w-2 rounded-full bg-emerald-400"></span>
-								{t.measureActiveHint}
-							</div>
-						{/if}
 						{#if shown.length}
 							<!-- Shown measurements indicator (classic's highlighted-measurement pill, now for several) -->
-							<div class="absolute top-3 right-3 z-10 flex items-center gap-2 rounded-md border border-neutral-700/60 bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200 shadow-lg backdrop-blur-sm">
+							<div class="absolute top-3 right-3 z-10 flex items-center gap-2 viewport-bar border px-3 py-1.5 text-xs text-neutral-200">
 								<span class="flex items-center gap-0.5">
 									{#each shown as m (m.key)}<span class="h-2 w-2 rounded-full" style="background: {m.color};" title={m.label}></span>{/each}
 								</span>
@@ -1085,7 +1096,7 @@
 							</div>
 						{/if}
 						{#if noticeText}
-							<div class="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex max-w-[60%] items-center gap-2 rounded-md border border-neutral-700/60 bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200 shadow-lg backdrop-blur-sm">
+							<div class="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex max-w-[60%] items-center gap-2 viewport-bar border px-3 py-1.5 text-xs text-neutral-200">
 								<span class="truncate">{noticeText}</span>
 								<button type="button" class="shrink-0 text-neutral-500 hover:text-neutral-200" aria-label={i18n.t.actions.close} onclick={() => (notice = '')}>✕</button>
 							</div>
@@ -1103,10 +1114,10 @@
 				{/if}
 			</div>
 
-			<!-- Measurements — static right sidebar (same pattern as Facial Analysis) -->
+			<!-- Measurements — right sidebar -->
 			{#if sidebarOpen}
-			<aside class="relative w-[300px] lg:w-[360px] shrink-0 flex flex-col border-l border-border bg-background overflow-hidden">
-				<div class="shrink-0 flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/30">
+			<aside class="ceph-glass relative flex w-[290px] shrink-0 flex-col overflow-hidden lg:w-[360px]">
+				<div class="shrink-0 flex items-center justify-between px-4 py-2.5 border-b border-border">
 					<span class="text-sm font-semibold text-foreground">{t.measurementsTitle}</span>
 					<button
 						type="button"
@@ -1182,48 +1193,20 @@
 			{/if}
 		</div>
 
-		<!-- Floating panels stay mounted (position and size kept — display:none would make them measure 0×0) but hidden while the template editor covers the tool -->
+		<!-- The harmony box stays mounted (position and size kept — display:none would make them measure 0×0) but hidden while the template editor covers the tool -->
 		<div style:visibility={configOpen ? 'hidden' : undefined}>
-		{#if data && definition && landmarksPanelOpen}
-			<FloatingPanel
-				title={t.landmarks}
-				initialX={16}
-				initialY={100}
-				initialWidth={280}
-				initialHeight={Math.max(260, Math.min(500, window.innerHeight - 130))}
-				autoDim={false}
-				onclose={() => (landmarksPanelOpen = false)}
-			>
-				<CephLandmarkPanel
-					{definition}
-					landmarks={data.landmarks}
-					{activeName}
-					{skipped}
-					calibrationMm={data.calibrationMm}
-					{scale}
-					{constructed}
-					onActivate={activate}
-					onSkip={skipActive}
-					onCalibrationMm={setCalibrationMm}
-					onSkipCalibration={skipCalibration}
-					onRecalibrate={recalibrate}
-					onStop={stopPlacing}
-					onContinue={continuePlacing}
-					onClearAll={clearAll}
-				/>
-			</FloatingPanel>
-		{/if}
-
 		{#if harmonyOpen}
 			<FloatingPanel
 				title={t.harmonyBox}
 				initialX={Math.max(340, window.innerWidth - 360 - 440)}
-				initialY={70}
+				initialY={76}
 				initialWidth={420}
 				initialHeight={560}
 				autoDim={false}
+				class="ceph-glass ceph-tone-harmony solid"
 				onclose={() => (harmonyOpen = false)}
 			>
+				{#snippet icon()}<CephToolIcon tool="harmony" />{/snippet}
 				<HarmonyBoxPanel values={harmonyValues} bind:offset={harmonyOffset} />
 			</FloatingPanel>
 		{/if}
@@ -1265,7 +1248,7 @@
 
 		<!-- Classic "?" keyboard shortcuts sheet -->
 		<Dialog bind:open={shortcutsOpen}>
-			<DialogContent class="max-w-[480px] sm:max-w-[480px]">
+			<DialogContent class="ceph-glass max-w-[480px] sm:max-w-[480px]">
 				<DialogHeader>
 					<DialogTitle>{t.shortcutsTitle}</DialogTitle>
 				</DialogHeader>

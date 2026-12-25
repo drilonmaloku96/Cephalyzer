@@ -13,6 +13,8 @@
 		autoDim = true,
 		ongeometry,
 		grow = null,
+		class: className = '',
+		icon,
 	}: {
 		title: string;
 		onclose?: () => void;
@@ -27,6 +29,10 @@
 		ongeometry?: (g: { x: number; y: number; width: number; height: number }) => void;
 		/** Enlarge to at least this size while set (kept inside the window) — e.g. an AI review with a chart. */
 		grow?: { width: number; height: number } | null;
+		/** extra classes of the panel (e.g. the ceph tool's glass look) */
+		class?: string;
+		/** shown before the title */
+		icon?: Snippet;
 	} = $props();
 
 	let x = $state(untrack(() => initialX));
@@ -112,20 +118,20 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	bind:this={el}
-	class="fixed z-50 flex flex-col rounded-lg border border-border bg-background shadow-2xl"
+	class="fixed z-50 flex flex-col rounded-lg border border-border bg-background shadow-2xl {className}"
 	style="left: {x}px; top: {y}px; width: {width}px; height: {height}px; min-width: 240px; min-height: 160px; opacity: {dimmed ? 0.4 : 1}; transition: opacity 200ms ease; resize: both; overflow: hidden;"
 	onmouseenter={handlePanelMouseEnter}
 >
 	<!-- Drag handle / title bar -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2.5 select-none shrink-0"
+		class="panel-bar flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2.5 select-none shrink-0"
 		style="cursor: {dragging ? 'grabbing' : 'grab'};"
 		onpointerdown={onHeaderPointerDown}
 		onpointermove={onHeaderPointerMove}
 		onpointerup={onHeaderPointerUp}
 	>
-		<span class="text-sm font-semibold text-foreground">{title}</span>
+		<span class="flex items-center gap-2 text-sm font-semibold text-foreground">{@render icon?.()}{title}</span>
 		<button
 			type="button"
 			onclick={onclose}

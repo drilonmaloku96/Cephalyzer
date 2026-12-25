@@ -97,7 +97,7 @@
 </script>
 
 <Dialog bind:open>
-	<DialogContent class="max-w-[480px] sm:max-w-[480px]">
+	<DialogContent class="ceph-glass max-w-[480px] sm:max-w-[480px]">
 		<DialogHeader>
 			<DialogTitle>{t.title}</DialogTitle>
 		</DialogHeader>

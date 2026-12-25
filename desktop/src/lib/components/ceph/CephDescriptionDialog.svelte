@@ -47,7 +47,7 @@
 </script>
 
 <Dialog bind:open>
-	<DialogContent class="max-w-[520px] sm:max-w-[520px]">
+	<DialogContent class="ceph-glass max-w-[520px] sm:max-w-[520px]">
 		<DialogHeader>
 			<DialogTitle>{t.descTitle.replace('{name}', label)}</DialogTitle>
 			<DialogDescription>{t.descHint}</DialogDescription>

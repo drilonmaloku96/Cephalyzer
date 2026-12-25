@@ -21,6 +21,8 @@
 		title = '',
 		scroll = true,
 		maxWidth = '',
+		class: className = '',
+		icon,
 		onClose,
 		actions,
 		children,
@@ -31,6 +33,10 @@
 		scroll?: boolean;
 		/** optional Tailwind max-w-* class; content is centered when set */
 		maxWidth?: string;
+		/** extra classes of the view (e.g. the ceph tool's glass look) */
+		class?: string;
+		/** shown before the title */
+		icon?: Snippet;
 		/** when provided, closing calls this instead of writing `open` (for non-bindable open expressions) */
 		onClose?: () => void;
 		actions?: Snippet;
@@ -53,7 +59,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if open}
-	<div class="fixed inset-0 z-[45] bg-background flex flex-col" role="region" aria-label={title}>
+	<div class="fixed inset-0 z-[45] bg-background flex flex-col {className}" role="region" aria-label={title}>
 		<!-- Header bar -->
 		<header class="flex items-center gap-3 h-12 px-4 border-b border-border shrink-0 bg-background">
 			<button
@@ -68,6 +74,7 @@
 				{i18n.t.actions.back}
 			</button>
 			<div class="h-5 w-px bg-border shrink-0"></div>
+			{@render icon?.()}
 			<h1 class="text-sm font-semibold truncate">{title}</h1>
 			<div class="flex-1"></div>
 			{#if actions}

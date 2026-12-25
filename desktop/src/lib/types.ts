@@ -94,6 +94,9 @@ export interface CephFreehandDistance {
 }
 
 export type CephMeasurementGroup = 'skeletal' | 'dental' | 'soft_tissue' | 'custom' | 'freehand';
+/** The ceph tool's three windows, each with its own colour and icon. */
+export type CephToolKey = 'editor' | 'compare' | 'harmony';
+
 /** 'percent' = a ratio of two distances; it needs no calibration. */
 export type CephUnit = 'deg' | 'mm' | 'percent';
 export type CephMeasurementStatus = 'normal' | 'warning' | 'alert';

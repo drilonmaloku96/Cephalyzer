@@ -18,9 +18,9 @@
 	const label = 'flex flex-col gap-1 text-xs font-medium text-muted-foreground';
 </script>
 
-<FullScreenView open={true} title={t.title} {onClose} maxWidth="max-w-[860px]">
-	<div class="flex flex-col gap-8">
-		<section class="flex flex-col gap-5">
+<FullScreenView open={true} class="ceph-ui" title={t.title} {onClose} maxWidth="max-w-[860px]">
+	<div class="flex flex-col gap-5">
+		<section class="ceph-glass flex flex-col gap-5 p-6">
 			<h2 class="text-base font-semibold">{t.general}</h2>
 			<div class="flex items-center gap-3 text-sm">
 				<span class="w-32 text-xs font-medium text-muted-foreground">{ta.theme}</span>
@@ -50,7 +50,7 @@
 				</div>
 			</div>
 		</section>
-		<div class="border-t border-border pt-6">
+		<div class="ceph-glass solid p-6">
 			<CephTemplatesSettings />
 		</div>
 	</div>

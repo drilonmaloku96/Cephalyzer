@@ -1,7 +1,9 @@
 /**
- * Cephalometric analysis report — A4 landscape PDF (jsPDF), modelled on the facial
- * analysis report: header, traced radiograph left, grouped measurement table right,
- * measured distances, clinical notes, optional Harmony Box page, page numbers.
+ * Cephalometric analysis report — A4 landscape PDF (jsPDF): traced radiograph on the left from the
+ * top to the bottom margin; right of it the title block, one compact table with striped rows
+ * (measurements, then measured distances) and the notes; optional Harmony Box page, page numbers. The table picks the largest type size at which every row fits
+ * page 1; only when even the smallest doesn't, it continues — always in the same column widths,
+ * never stretched over the page, so the values stay next to their names.
  * All text goes through pdfText() (jsPDF's standard fonts are WinAnsi only).
  */
 import { unitSuffix } from '$lib/services/ceph/units';
@@ -10,16 +12,20 @@ import type { CephFreehandDistance, CephMeasurementGroup, CephMeasurementResult,
 import { pdfText } from '$lib/services/pdf-text';
 import { i18n } from '$lib/i18n';
 import { freehandMm, geometryAnchor, vertexArc, type CephScale, type ShownMeasurement } from './analysis';
-import type { XY } from './geometry';
+import { smoothPath, type XY } from './geometry';
 import { CALIBRATION_POINTS, landmarkCode } from './standard-template';
 import { HARMONY_COLUMNS, SNA_BANDS, bandPct, entryPct, harmonyLinePct, valuePct } from './harmony';
 import { OVERLAY_FILL, OVERLAY_STROKE, OVERLAY_STROKE_WIDTH, type CephOverlayPath } from './overlays';
 
 const PAGE_W = 297;
 const PAGE_H = 210;
-const MARGIN = 14;
-const IMAGE_COL_W = 118;
-const GAP = 8;
+const MARGIN = 12;
+/** The radiograph takes the full height of the page; what is wider than this is cut at the sides. */
+const IMAGE_H = PAGE_H - MARGIN * 2;
+const IMAGE_MAX_W = 128;
+const GAP = 6;
+/** Table density: 1 = 8.2 pt body text. */
+const DENSITIES = [1, 0.95, 0.9, 0.85, 0.8, 0.76];
 const MAX_RENDER_EDGE = 2400;
 
 // ── Traced image ────────────────────────────────────────────────────────────
@@ -40,23 +46,60 @@ export interface TracingImageInput {
 	shown: ShownMeasurement[];
 }
 
+/**
+ * Part of the radiograph that is printed, in image px: its full height, and as much of its width
+ * as the report's image column has room for, centred on the tracing — never distorted. The tracing
+ * is never cut: where it is wider than that, the picture keeps it whole with black above and below.
+ */
+function printedPart(input: TracingImageInput): { x: number; y: number; w: number; h: number } {
+	const { width, height } = input;
+	const aspect = IMAGE_MAX_W / IMAGE_H;
+	if (width <= height * aspect) return { x: 0, y: 0, w: width, h: height };
+	const span = (pts: XY[]) => {
+		const pad = height * 0.05; // room for the codes beside the points
+		const xs = pts.map((p) => p.x);
+		return { from: Math.max(0, Math.min(...xs) - pad), to: Math.min(width, Math.max(...xs) + pad) };
+	};
+	const marks = CALIBRATION_POINTS as readonly string[];
+	const anatomy = [...[...input.points].filter(([n]) => !marks.includes(n)).map(([, p]) => p), ...input.freehand.flatMap((f) => [f.a, f.b])];
+	// The nose stays in the picture when its points aren't part of the template
+	const [n, sella] = [input.points.get('N'), input.points.get('S')];
+	if (n && sella) anatomy.push({ x: n.x + (n.x - sella.x) * 0.35, y: n.y });
+	const all = [...anatomy, ...marks.flatMap((n) => input.points.get(n) ?? [])];
+	if (!all.length) return { x: (width - height * aspect) / 2, y: 0, w: height * aspect, h: height };
+	let w = height * aspect;
+	// With the ruler marks when they fit, too
+	let keep = span(all);
+	if (keep.to - keep.from > w && anatomy.length) keep = span(anatomy);
+	w = Math.max(w, keep.to - keep.from);
+	const h = w / aspect;
+	const x = Math.min(width - w, Math.max(0, (keep.from + keep.to - w) / 2));
+	return { x, y: (height - h) / 2, w, h };
+}
+
 /** Flattens the radiograph + tracing onto a canvas (JPEG data URL) for the PDF. */
 export async function renderTracingImage(input: TracingImageInput): Promise<{ dataUrl: string; width: number; height: number }> {
 	const img = new Image();
 	img.src = input.imageDataUrl;
 	await img.decode();
-	const k = Math.min(1, MAX_RENDER_EDGE / Math.max(input.width, input.height));
+	const part = printedPart(input);
+	// Small pictures are enlarged, so lines and codes stay sharp in print
+	const k = MAX_RENDER_EDGE / Math.max(part.w, part.h);
 	const canvas = document.createElement('canvas');
-	canvas.width = Math.round(input.width * k);
-	canvas.height = Math.round(input.height * k);
+	canvas.width = Math.round(part.w * k);
+	canvas.height = Math.round(part.h * k);
 	const ctx = canvas.getContext('2d');
 	if (!ctx) return { dataUrl: input.imageDataUrl, width: input.width, height: input.height };
-	ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+	ctx.fillStyle = '#000';
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
 	ctx.scale(k, k);
+	ctx.translate(-part.x, -part.y);
+	ctx.drawImage(img, 0, 0, input.width, input.height);
 
-	const u = Math.max(input.width, input.height) / 900; // one "screen pixel" at report size
+	const u = Math.max(part.w, part.h) / 900; // one "screen pixel" at report size
 	const at = (n: string) => input.points.get(n);
 	ctx.lineCap = 'round';
+	ctx.lineJoin = 'round';
 
 	// Template lines
 	for (const l of input.layers.lines ? input.definition.lines : []) {
@@ -76,13 +119,7 @@ export async function renderTracingImage(input: TracingImageInput): Promise<{ da
 	if (input.layers.softTissue && soft.length >= 3) {
 		ctx.strokeStyle = 'rgba(255,255,255,0.85)';
 		ctx.lineWidth = 1.6 * u;
-		ctx.beginPath();
-		ctx.moveTo(soft[0].x, soft[0].y);
-		for (let i = 1; i < soft.length - 1; i++) {
-			ctx.quadraticCurveTo(soft[i].x, soft[i].y, (soft[i].x + soft[i + 1].x) / 2, (soft[i].y + soft[i + 1].y) / 2);
-		}
-		ctx.lineTo(soft[soft.length - 1].x, soft[soft.length - 1].y);
-		ctx.stroke();
+		ctx.stroke(new Path2D(smoothPath(soft)));
 	}
 
 	// Anatomical overlays
@@ -251,213 +288,194 @@ const unitOf = (r: CephMeasurementResult) => unitSuffix(r.unit);
 export function generateCephPdf(input: CephPdfInput): string {
 	const t = i18n.t.ceph;
 	const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-	const contentBottom = PAGE_H - MARGIN - 6; // room for the page footer
+	const contentBottom = PAGE_H - MARGIN; // the page number stands in the margin
 	const T = (s: string) => pdfText(s);
 
-	/** Title block (classic's report header): title + date, then patient / image / template. */
+	// ── Page 1: tracing left, full height ──
+	const img = input.tracedImage;
+	const drawW = Math.min(IMAGE_MAX_W, (IMAGE_H * img.width) / img.height);
+	const drawH = (drawW * img.height) / img.width;
+	doc.addImage(img.dataUrl, 'JPEG', MARGIN, MARGIN + (IMAGE_H - drawH) / 2, drawW, drawH);
+	const width = PAGE_W - MARGIN * 2 - drawW - GAP;
+	let x0 = MARGIN + drawW + GAP;
+
+	/** Title block: title + date, then patient / image / template — right of the tracing on page 1, across the page later. */
 	function header(cont: boolean): number {
-		let y = MARGIN;
+		const left = cont ? MARGIN : x0;
+		let y = MARGIN + 4;
 		doc.setTextColor(0, 0, 0);
 		doc.setFont('helvetica', 'bold');
-		doc.setFontSize(cont ? 10 : 15);
-		doc.text(T(cont ? input.patientName || t.pdf.reportTitle : t.pdf.reportTitle), MARGIN, y);
+		doc.setFontSize(cont ? 10 : 14);
+		doc.text(T(cont ? input.patientName || t.pdf.reportTitle : t.pdf.reportTitle), left, y);
 		doc.setFont('helvetica', 'normal');
-		doc.setFontSize(cont ? 9 : 10);
+		doc.setFontSize(9);
 		doc.text(T(input.dateStr), PAGE_W - MARGIN, y, { align: 'right' });
 		if (!cont) {
-			y += 6.5;
-			doc.setFontSize(9);
-			let x = MARGIN;
+			y += 5.5;
+			doc.setFontSize(8.5);
+			let x = left;
 			for (const [label, value] of [
 				[t.pdf.patient, input.patientName],
 				[t.pdf.image, input.imageName],
 				[t.pdf.template, input.templateName],
 			] as const) {
 				if (!value) continue;
+				doc.setFont('helvetica', 'bold');
+				let text = T(value);
+				const room = PAGE_W - MARGIN - left - doc.getTextWidth(T(label)) - 3;
+				while (text.length > 4 && doc.getTextWidth(text) > room) text = `${text.slice(0, -4)}...`;
+				const w = doc.getTextWidth(text);
+				doc.setFont('helvetica', 'normal');
+				const lw = doc.getTextWidth(T(label)) + 2;
+				if (x > left && x + lw + w > PAGE_W - MARGIN) {
+					x = left;
+					y += 4.2;
+				}
 				doc.setTextColor(120, 120, 120);
 				doc.text(T(label), x, y);
-				x += doc.getTextWidth(T(label)) + 2;
 				doc.setTextColor(0, 0, 0);
 				doc.setFont('helvetica', 'bold');
-				doc.text(T(value), x, y);
-				x += doc.getTextWidth(T(value)) + 8;
-				doc.setFont('helvetica', 'normal');
+				doc.text(text, x + lw, y);
+				x += lw + w + 7;
 			}
+			doc.setFont('helvetica', 'normal');
+			return y + 3.5;
 		}
 		doc.setDrawColor(170, 170, 170);
 		doc.setLineWidth(0.3);
-		doc.line(MARGIN, y + 3.5, PAGE_W - MARGIN, y + 3.5);
-		return y + 9;
+		doc.line(MARGIN, y + 3, PAGE_W - MARGIN, y + 3);
+		return y + 7;
 	}
 
-	// ── Page 1: tracing left ──
+	// ── Table (right of the image; same widths on later pages) ──
 	const bodyTop = header(false);
-	const img = input.tracedImage;
-	const aspect = img.width / img.height;
-	let drawW = IMAGE_COL_W;
-	let drawH = drawW / aspect;
-	const maxH = contentBottom - bodyTop;
-	if (drawH > maxH) {
-		drawH = maxH;
-		drawW = drawH * aspect;
-	}
-	doc.addImage(img.dataUrl, 'JPEG', MARGIN + (IMAGE_COL_W - drawW) / 2, bodyTop, drawW, drawH);
-	doc.setDrawColor(190, 190, 190);
-	doc.setLineWidth(0.2);
-	doc.rect(MARGIN + (IMAGE_COL_W - drawW) / 2, bodyTop, drawW, drawH);
-
-	// ── Tables (right of the image; full width on later pages) ──
-	let x0 = MARGIN + IMAGE_COL_W + GAP;
-	let width = PAGE_W - MARGIN - x0;
-	let y = bodyTop;
-	const ROW_H = 6;
 	const PAD = 1.6;
+	let y = bodyTop;
+	let contTop = bodyTop;
+	type Rgb = [number, number, number];
+	const GREY: Rgb = [105, 105, 105];
 
-	/**
-	 * A bordered table in classic's style: grey header band, column separators, outer border,
-	 * alternating rows. Columns are fractions of the table width. Rows are drawn by the
-	 * caller via `row()`; `close()` draws the grid for the part on the current page.
-	 */
-	function table(cols: { label: string; frac: number; align?: 'right' }[]) {
-		let segTop = y;
-		/** Group bands on the current page — column lines stop at them. */
-		let bands: [number, number][] = [];
-		const xs = () => {
-			const out: number[] = [];
-			let acc = x0;
-			for (const c of cols) {
-				out.push(acc);
-				acc += c.frac * width;
-			}
-			return out;
+	const statusRgb = (r: CephMeasurementResult): Rgb =>
+		r.status === 'alert' ? [190, 60, 50] : r.status === 'warning' ? [170, 112, 20] : r.status === 'normal' ? [25, 120, 75] : [0, 0, 0];
+	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom', 'freehand'];
+	const groups = GROUPS.map((g) => ({ g, rows: input.results.filter((r) => r.group === g) })).filter((x) => x.rows.length);
+
+	// The order of the clinic's own sheet: name, norm, value, difference; the interpretation takes what is left
+	const COLS = [
+		{ label: t.pdf.measurement, w: 38, align: 'left' },
+		{ label: t.pdf.norm, w: 24, align: 'left' },
+		{ label: t.pdf.value, w: 16, align: 'right' },
+		{ label: t.pdf.difference, w: 15, align: 'right' },
+		{ label: t.pdf.interpretation, w: width - 93, align: 'left' },
+	] as const;
+	const colX = (i: number) => x0 + COLS.slice(0, i).reduce((sum, c) => sum + c.w, 0);
+
+	/** All measures of one density: type size (pt), row height, wrapped texts, total height. */
+	function layout(k: number) {
+		const size = 8.2 * k;
+		const lead = 3.05 * k; // line distance
+		const pad = 1.75 * k; // row height beyond its lines
+		const head = lead + pad + 0.8;
+		const band = lead + 1.5 * k;
+		const wrap = (s: string, w: number, pt: number) => {
+			doc.setFont('helvetica', 'normal');
+			doc.setFontSize(pt);
+			return s ? (doc.splitTextToSize(T(s), w - PAD * 2) as string[]) : [];
 		};
+		const body = groups.map(({ g, rows }) => ({
+			g,
+			rows: rows.map((r) => {
+				const label = wrap(r.label, COLS[0].w, size);
+				const text = wrap(r.value === null ? t.pdf.notMeasured : (r.interpretation ?? ''), COLS[4].w, size * 0.92);
+				return { r, label, text, h: Math.max(1, label.length, text.length) * lead + pad };
+			}),
+		}));
+		return { size, lead, pad, head, band, body, height: head + body.reduce((sum, b) => sum + band + b.rows.reduce((h, r) => h + r.h, 0), 0) };
+	}
+
+	const notes = input.notes.trim();
+	const NOTES_GAP = 3;
+	const notesPad = 3;
+	const notesHeight = (lines: number) => 8 + lines * 3.7 + 1;
+	function notesLines(w: number): string[] {
+		doc.setFont('helvetica', 'normal');
+		doc.setFontSize(8.2);
+		return notes.split('\n').flatMap((p) => (p ? (doc.splitTextToSize(T(p), w - notesPad * 2) as string[]) : ['']));
+	}
+
+	if (groups.length) {
+		const room = contentBottom - bodyTop - (input.calibrated ? 0 : 6);
+		const candidates = DENSITIES.map(layout);
+		const forNotes = notes ? NOTES_GAP + notesHeight(notesLines(width).length) : 0;
+		// Largest type at which the notes fit under it, else the table alone; when it needs a
+		// second page anyway, there is no point in small type
+		const L = candidates.find((c) => c.height + forNotes <= room) ?? candidates.find((c) => c.height <= room) ?? candidates[1];
+		let segTop = y;
+		let striped = false;
+
 		const head = () => {
 			segTop = y;
-			bands = [];
-			doc.setFillColor(228, 231, 231);
-			doc.rect(x0, y, width, ROW_H, 'F');
+			doc.setFillColor(38, 66, 64);
+			doc.rect(x0, y, width, L.head, 'F');
 			doc.setFont('helvetica', 'bold');
-			doc.setFontSize(8.3);
-			doc.setTextColor(40, 40, 40);
-			const p = xs();
-			cols.forEach((c, i) => {
-				const cx = c.align === 'right' ? p[i] + c.frac * width - PAD : p[i] + PAD;
-				doc.text(T(c.label), cx, y + ROW_H / 2 + 1.1, { align: c.align ?? 'left' });
-			});
-			y += ROW_H;
+			doc.setFontSize(L.size);
+			doc.setTextColor(255, 255, 255);
+			COLS.forEach((c, i) => doc.text(T(c.label), c.align === 'right' ? colX(i) + c.w - PAD : colX(i) + PAD, y + L.head / 2, { align: c.align, baseline: 'middle' }));
+			y += L.head;
 		};
 		const close = () => {
-			if (y <= segTop) return;
-			doc.setDrawColor(200, 200, 200);
-			doc.setLineWidth(0.2);
-			for (const cx of xs().slice(1)) {
-				let from = segTop;
-				for (const [b0, b1] of bands) {
-					if (b0 > from) doc.line(cx, from, cx, b0);
-					from = b1;
-				}
-				if (y > from) doc.line(cx, from, cx, y);
-			}
-			doc.setDrawColor(140, 140, 140);
-			doc.setLineWidth(0.3);
+			doc.setDrawColor(150, 160, 158);
+			doc.setLineWidth(0.25);
 			doc.rect(x0, segTop, width, y - segTop);
-			doc.line(x0, segTop + ROW_H, x0 + width, segTop + ROW_H);
 		};
 		const breakIfNeeded = (h: number) => {
 			if (y + h <= contentBottom) return;
 			close();
 			doc.addPage('a4', 'landscape');
-			y = header(true);
+			y = contTop = header(true);
 			x0 = MARGIN;
-			width = PAGE_W - MARGIN * 2;
 			head();
 		};
-		/** Full-width shaded group row. */
-		const groupRow = (label: string) => {
-			breakIfNeeded(ROW_H * 2);
-			doc.setFillColor(242, 246, 245);
-			doc.rect(x0, y, width, ROW_H - 0.8, 'F');
-			doc.setFont('helvetica', 'bold');
-			doc.setFontSize(7.5);
-			doc.setTextColor(18, 122, 111);
-			doc.text(T(label.toUpperCase()), x0 + PAD, y + (ROW_H - 0.8) / 2 + 1);
-			doc.setDrawColor(215, 215, 215);
-			doc.setLineWidth(0.2);
-			doc.line(x0, y + ROW_H - 0.8, x0 + width, y + ROW_H - 0.8);
-			bands.push([y, y + ROW_H - 0.8]);
-			y += ROW_H - 0.8;
-		};
-		/** One body row; `cells[i]` = text (or wrapped lines) with optional style. */
-		const row = (
-			cells: { text: string | string[]; bold?: boolean; rgb?: [number, number, number]; italic?: boolean }[],
-			shade: boolean,
-		) => {
-			const lines = cells.map((c) => (Array.isArray(c.text) ? c.text : [c.text]));
-			const h = Math.max(ROW_H, Math.max(...lines.map((l) => l.length)) * 3.2 + 2.6);
-			breakIfNeeded(h);
-			if (shade) {
-				doc.setFillColor(248, 248, 248);
-				doc.rect(x0, y, width, h, 'F');
-			}
-			const p = xs();
-			cells.forEach((c, i) => {
-				doc.setFont('helvetica', c.bold ? 'bold' : c.italic ? 'italic' : 'normal');
-				doc.setFontSize(Array.isArray(c.text) ? 7.6 : 8.3);
-				doc.setTextColor(...(c.rgb ?? [0, 0, 0]));
-				const multi = lines[i].length > 1;
-				const ty = multi ? y + 3.6 : y + h / 2 + 1.1;
-				const col = cols[i];
-				const cx = col.align === 'right' ? p[i] + col.frac * width - PAD : p[i] + PAD;
-				doc.text(lines[i], cx, ty, { align: col.align ?? 'left' });
-			});
-			doc.setDrawColor(228, 228, 228);
-			doc.setLineWidth(0.15);
-			doc.line(x0, y + h, x0 + width, y + h);
-			y += h;
-		};
+
 		head();
-		return { row, groupRow, close, colWidth: (i: number) => cols[i].frac * width };
-	}
-
-	const statusRgb = (r: CephMeasurementResult): [number, number, number] =>
-		r.status === 'alert' ? [190, 60, 50] : r.status === 'warning' ? [180, 125, 30] : r.status === 'normal' ? [25, 120, 75] : [0, 0, 0];
-	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom'];
-	const clinical = input.results.filter((r) => r.group !== 'freehand');
-
-	if (clinical.length) {
-		const tb = table([
-			{ label: t.pdf.measurement, frac: 0.27 },
-			{ label: t.pdf.norm, frac: 0.17 },
-			{ label: t.pdf.value, frac: 0.12, align: 'right' },
-			{ label: t.pdf.difference, frac: 0.1, align: 'right' },
-			{ label: t.pdf.interpretation, frac: 0.34 },
-		]);
-		for (const g of GROUPS) {
-			const rows = clinical.filter((r) => r.group === g);
-			if (!rows.length) continue;
-			tb.groupRow(t.groups[g]);
-			rows.forEach((r, i) => {
+		for (const { g, rows } of L.body) {
+			breakIfNeeded(L.band + rows[0].h);
+			doc.setFillColor(203, 221, 217);
+			doc.rect(x0, y, width, L.band, 'F');
+			doc.setFont('helvetica', 'bold');
+			doc.setFontSize(L.size * 0.9);
+			doc.setTextColor(14, 78, 71);
+			doc.text(T((g === 'freehand' ? t.pdf.distances : t.groups[g]).toUpperCase()), x0 + PAD, y + L.band / 2, { baseline: 'middle' });
+			y += L.band;
+			striped = false;
+			for (const { r, label, text, h } of rows) {
+				breakIfNeeded(h);
+				// Every other row darker across the whole table: name, value and norm stay on one line for the eye
+				if (striped) {
+					doc.setFillColor(229, 236, 235);
+					doc.rect(x0, y, width, h, 'F');
+				}
+				striped = !striped;
+				const cell = (i: number, lines: string[], o: { bold?: boolean; italic?: boolean; rgb?: Rgb; size?: number } = {}) => {
+					if (!lines.length) return;
+					doc.setFont('helvetica', o.bold ? 'bold' : o.italic ? 'italic' : 'normal');
+					doc.setFontSize(o.size ?? L.size);
+					doc.setTextColor(...(o.rgb ?? ([20, 20, 20] as Rgb)));
+					const c = COLS[i];
+					const top = y + (h - (lines.length - 1) * L.lead) / 2;
+					lines.forEach((line, n) => doc.text(line, c.align === 'right' ? colX(i) + c.w - PAD : colX(i) + PAD, top + n * L.lead, { align: c.align, baseline: 'middle' }));
+				};
 				const diff = r.norm !== null && r.value !== null ? r.value - r.norm : null;
-				doc.setFontSize(7.6);
-				const interp = r.value === null ? t.pdf.notMeasured : r.interpretation;
-				const interpLines = interp ? (doc.splitTextToSize(T(interp), tb.colWidth(4) - PAD * 2) as string[]) : [''];
-				doc.setFontSize(8.3);
-				const labelLines = doc.splitTextToSize(T(r.label), tb.colWidth(0) - PAD * 2) as string[];
-				tb.row(
-					[
-						{ text: labelLines.length > 1 ? labelLines : labelLines[0] },
-						{ text: r.norm !== null ? `${fmt(r.norm)}${unitOf(r)} ± ${fmt(r.sd ?? 0)}` : '—', rgb: [95, 95, 95] },
-						r.value === null
-							? { text: '—', rgb: [150, 150, 150] }
-							: { text: `${fmt(r.value)}${unitOf(r)}`, bold: true, rgb: statusRgb(r) },
-						{ text: diff === null ? '' : `${diff > 0 ? '+' : ''}${fmt(diff)}`, rgb: diff === null ? undefined : statusRgb(r) },
-						{ text: interpLines, rgb: r.value === null ? [150, 150, 150] : [60, 60, 60], italic: r.value === null },
-					],
-					i % 2 === 1,
-				);
-			});
+				cell(0, label);
+				cell(1, [r.norm !== null ? T(`${fmt(r.norm)}${unitOf(r)} ± ${fmt(r.sd ?? 0)}`) : '-'], { rgb: GREY });
+				if (r.value === null) cell(2, ['-'], { rgb: [150, 150, 150] });
+				else cell(2, [T(`${fmt(r.value)}${unitOf(r)}`)], { bold: true, rgb: statusRgb(r) });
+				if (diff !== null) cell(3, [T(`${diff > 0 ? '+' : ''}${fmt(diff)}`)], { rgb: statusRgb(r) });
+				cell(4, text, { size: L.size * 0.92, italic: r.value === null, rgb: r.value === null ? [120, 120, 120] : [50, 50, 50] });
+				y += h;
+			}
 		}
-		tb.close();
+		close();
 		if (!input.calibrated) {
 			doc.setFont('helvetica', 'italic');
 			doc.setFontSize(8);
@@ -468,77 +486,44 @@ export function generateCephPdf(input: CephPdfInput): string {
 		}
 	}
 
-	// ── Measured distances (own table, same style) ──
-	const freehand = input.results.filter((r) => r.group === 'freehand');
-	if (freehand.length) {
-		y += 5;
-		if (y + ROW_H * 3 > contentBottom) {
-			doc.addPage('a4', 'landscape');
-			y = header(true);
-			x0 = MARGIN;
-			width = PAGE_W - MARGIN * 2;
-		}
-		const tb = table([
-			{ label: t.pdf.distances, frac: 0.7 },
-			{ label: t.pdf.value, frac: 0.3, align: 'right' },
-		]);
-		freehand.forEach((r, i) =>
-			tb.row([{ text: T(r.label) }, r.value === null ? { text: '—', rgb: [150, 150, 150] } : { text: `${fmt(r.value)} mm`, bold: true }], i % 2 === 1),
-		);
-		tb.close();
-	}
-
-	// ── Clinical notes (classic: bordered box under the X-ray; else full width after the tables) ──
-	const notes = input.notes.trim();
+	// ── Clinical notes: under the table, or beside it where it continued on a later page ──
 	if (notes) {
-		const pad = 3.5;
-		const fit = (w: number) => notes.split('\n').flatMap((p) => (p ? (doc.splitTextToSize(T(p), w - pad * 2) as string[]) : ['']));
-		doc.setFont('helvetica', 'normal');
-		doc.setFontSize(9.5);
-		let box = { x: MARGIN, y: bodyTop + drawH + 6, w: IMAGE_COL_W };
-		let lines = fit(box.w);
-		const heightOf = (n: number) => 8 + n * 4.6 + pad;
-		// Under the X-ray on page 1 whenever the whole box fits there, even if the tables continue
-		if (box.y + heightOf(lines.length) > contentBottom) {
-			// Doesn't fit under the image: full width after the tables
-			doc.setPage(doc.getNumberOfPages());
-			box = { x: MARGIN, y: y + 7, w: PAGE_W - MARGIN * 2 };
-			lines = fit(box.w);
-			if (box.y + Math.min(heightOf(lines.length), 40) > contentBottom) {
-				doc.addPage('a4', 'landscape');
-				box.y = header(true);
-			}
-		} else {
-			doc.setPage(1);
+		const beside = x0 === MARGIN && y > contTop;
+		let box = beside ? { x: MARGIN + width + GAP, y: contTop, w: drawW } : { x: x0, y: y + NOTES_GAP, w: width };
+		let lines = notesLines(box.w);
+		if (box.y + Math.min(notesHeight(lines.length), 40) > contentBottom) {
+			doc.addPage('a4', 'landscape');
+			box = { x: MARGIN, y: header(true), w: PAGE_W - MARGIN * 2 };
+			lines = notesLines(box.w);
 		}
 		let ly = box.y;
 		let start = box.y;
 		const frame = (endY: number) => {
-			doc.setDrawColor(150, 150, 150);
-			doc.setLineWidth(0.3);
+			doc.setDrawColor(150, 160, 158);
+			doc.setLineWidth(0.25);
 			doc.rect(box.x, start, box.w, endY - start);
 		};
 		doc.setFont('helvetica', 'bold');
-		doc.setFontSize(10.5);
+		doc.setFontSize(9);
 		doc.setTextColor(0, 0, 0);
-		doc.text(T(t.pdf.notes), box.x + pad, ly + 6);
-		ly += 10;
+		doc.text(T(t.pdf.notes), box.x + notesPad, ly + 4.5);
+		ly += 8.5;
 		doc.setFont('helvetica', 'normal');
-		doc.setFontSize(9.5);
+		doc.setFontSize(8.2);
 		for (const line of lines) {
-			if (ly + 4.6 > contentBottom) {
-				frame(ly + 1);
+			if (ly > contentBottom - 1) {
+				frame(ly - 2);
 				doc.addPage('a4', 'landscape');
 				start = ly = header(true);
+				box.x = MARGIN;
 				ly += 5;
 				doc.setFont('helvetica', 'normal');
-				doc.setFontSize(9.5);
+				doc.setFontSize(8.2);
 			}
-			if (line) doc.text(line, box.x + pad, ly);
-			ly += 4.6;
+			if (line) doc.text(line, box.x + notesPad, ly);
+			ly += 3.7;
 		}
-		frame(ly);
-		doc.setPage(doc.getNumberOfPages());
+		frame(ly - 0.5);
 	}
 
 	if (input.includeHarmony) drawHarmonyPage(doc, input, header);
@@ -550,7 +535,7 @@ export function generateCephPdf(input: CephPdfInput): string {
 		doc.setFont('helvetica', 'normal');
 		doc.setFontSize(8);
 		doc.setTextColor(140, 140, 140);
-		doc.text(T(t.pdf.page.replace('{n}', String(p)).replace('{total}', String(total))), PAGE_W - MARGIN, PAGE_H - MARGIN + 4, { align: 'right' });
+		doc.text(T(t.pdf.page.replace('{n}', String(p)).replace('{total}', String(total))), PAGE_W - MARGIN, PAGE_H - MARGIN + 6, { align: 'right' });
 	}
 	doc.setTextColor(0, 0, 0);
 	return arrayBufferToBase64(doc.output('arraybuffer'));

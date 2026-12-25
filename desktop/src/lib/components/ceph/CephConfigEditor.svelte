@@ -4,9 +4,10 @@
 	 * open analysis' own configuration live, and manages saved templates around it — save
 	 * the current configuration as a template, load / export / delete / import templates,
 	 * start from scratch, reset norms and texts to the defaults, update to the template.
+	 * A panel from the right over the tool, so the X-ray stays in sight while its points and lines change.
 	 *
 	 * Esc closes it (a capture listener consumes the key so the ceph tool's FullScreenView
-	 * and shortcuts underneath don't also react).
+	 * and shortcuts underneath don't also react); so does a click beside it.
 	 */
 	import { baseTemplate } from '$lib/services/ceph/builtin-templates';
 	import { onDestroy } from 'svelte';
@@ -25,7 +26,9 @@
 		templateFileName,
 	} from '$lib/services/ceph/templates';
 	import { pickTextFile, saveTextFileAs } from '$lib/services/files';
-	import FullScreenView from '$lib/components/ui/FullScreenView.svelte';
+	import { fly } from 'svelte/transition';
+	import './glass.css';
+	import CephToolIcon from './CephToolIcon.svelte';
 	import CephTemplateEditor from './CephTemplateEditor.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { i18n } from '$lib/i18n';
@@ -178,10 +181,23 @@
 	});
 </script>
 
-<FullScreenView bind:open title={t.analysisTitle.replace('{name}', data.templateName || t.scratchName)} maxWidth="max-w-[1400px]">
-	<div class="flex flex-col gap-4 p-4">
+<button type="button" class="fixed inset-0 z-[45] cursor-default bg-black/25" tabindex="-1" aria-hidden="true" onclick={() => (open = false)}></button>
+<div
+	class="ceph-glass ceph-tone-editor solid fixed inset-y-2.5 right-2.5 z-[46] flex w-[clamp(min(780px,100vw-48px),62vw,1080px)] flex-col overflow-hidden"
+	role="region"
+	aria-label={t.openEditor}
+	transition:fly={{ x: 420, duration: 220 }}
+>
+	<header class="panel-bar flex h-[52px] shrink-0 items-center gap-2.5 border-b px-4">
+		<CephToolIcon tool="editor" />
+		<h2 class="min-w-0 flex-1 truncate text-sm font-semibold">{t.analysisTitle.replace('{name}', data.templateName || t.scratchName)}</h2>
+		<button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground" title="{i18n.t.actions.close} (Esc)" aria-label={i18n.t.actions.close} onclick={() => (open = false)}>
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" class="h-4 w-4"><path d="M18 6 6 18M6 6l12 12" /></svg>
+		</button>
+	</header>
+	<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
 		<!-- Templates band (classic: full-width section above the managers) -->
-		<section class="rounded-lg border border-border bg-card">
+		<section class="@container shrink-0 rounded-2xl border border-border bg-card/60">
 			<div class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
 				<div class="min-w-0 flex-1">
 					<div class="flex flex-wrap items-center gap-2">
@@ -213,7 +229,7 @@
 
 			{#if saveFormOpen && !matches}
 				<form
-					class="grid gap-2 border-b border-border bg-muted/20 px-4 py-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
+					class="grid gap-2 border-b border-border bg-muted/20 px-4 py-3 @min-[640px]:grid-cols-[1fr_1.4fr_auto] @min-[640px]:items-end"
 					onsubmit={(e) => {
 						e.preventDefault();
 						void saveAsTemplate();
@@ -253,7 +269,7 @@
 				{#if feedback}
 					<p class="mb-2 text-xs {feedback.kind === 'success' ? 'text-success' : 'text-critical'}">{feedback.text}</p>
 				{/if}
-				<div class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+				<div class="grid gap-1.5 @min-[560px]:grid-cols-2 @min-[960px]:grid-cols-3">
 					{#each cephTemplates.list as tpl (tpl.id)}
 						{@const active = matches && current?.id === tpl.id}
 						<div class="flex items-start gap-2 rounded-md border px-3 py-2 {active ? 'border-primary/60 bg-primary/5' : 'border-border'}">
@@ -296,4 +312,4 @@
 			{onPointsDeleted}
 		/>
 	</div>
-</FullScreenView>
+</div>

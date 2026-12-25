@@ -2,21 +2,8 @@
 const KEYS = { defaultFolder: 'defaultUploadPath', normalTemplate: 'normalExportTemplate', comparisonTemplate: 'comparisonExportTemplate' } as const;
 export const DEFAULT_TEMPLATES = { normalTemplate: 'cephalometric-analysis', comparisonTemplate: 'cephalometric-comparison' };
 
-export interface RecentFile {
-	path: string;
-	patient: string;
-	date: string;
-	openedAt: string;
-}
-
-function readRecent(): RecentFile[] {
-	try {
-		const v = JSON.parse(localStorage.getItem('cephalyzer:recent') ?? '[]');
-		return Array.isArray(v) ? v.filter((x) => typeof x?.path === 'string') : [];
-	} catch {
-		return [];
-	}
-}
+// The start screen's former list of recent patients — nothing of it stays behind
+localStorage.removeItem('cephalyzer:recent');
 
 function createPrefs() {
 	let defaultFolder = $state(localStorage.getItem(KEYS.defaultFolder) ?? '');
@@ -24,7 +11,6 @@ function createPrefs() {
 	let comparisonTemplate = $state(localStorage.getItem(KEYS.comparisonTemplate) || DEFAULT_TEMPLATES.comparisonTemplate);
 	let folder = $state(localStorage.getItem('cephalyzer:folder') ?? '');
 	let theme = $state<'dark' | 'light'>(localStorage.getItem('cephalyzer:theme') === 'light' ? 'light' : 'dark');
-	let recent = $state<RecentFile[]>(readRecent());
 
 	function applyTheme() {
 		const root = document.documentElement;
@@ -33,7 +19,6 @@ function createPrefs() {
 		root.style.colorScheme = theme;
 	}
 	applyTheme();
-	const saveRecent = () => localStorage.setItem('cephalyzer:recent', JSON.stringify(recent));
 
 	return {
 		get defaultFolder() {
@@ -77,21 +62,6 @@ function createPrefs() {
 			theme = v;
 			localStorage.setItem('cephalyzer:theme', v);
 			applyTheme();
-		},
-		get recent() {
-			return recent;
-		},
-		addRecent(r: Omit<RecentFile, 'openedAt'>) {
-			recent = [{ ...r, openedAt: new Date().toISOString() }, ...recent.filter((x) => x.path !== r.path)].slice(0, 20);
-			saveRecent();
-		},
-		removeRecent(path: string) {
-			recent = recent.filter((x) => x.path !== path);
-			saveRecent();
-		},
-		clearRecent() {
-			recent = [];
-			saveRecent();
 		},
 	};
 }

@@ -17,6 +17,8 @@
 		loupeRadius = $bindable(0),
 		children,
 		overlayChrome,
+		bottomChrome,
+		reserveBottom = 0,
 		onImageLoad,
 		onImageClick,
 	}: {
@@ -52,6 +54,13 @@
 		children?: Snippet<[number]>;
 		/** Fixed chrome (e.g. a flip button) rendered on top of the viewer, outside the transform. */
 		overlayChrome?: Snippet;
+		/** Chrome above the hint line and the control bar, bottom centre (e.g. the ceph tool's point bar). */
+		bottomChrome?: Snippet;
+		/**
+		 * Layout px kept free for `bottomChrome`: with it the picture is fitted into the space above the
+		 * bars instead of behind them (at most 38 % of the viewer).
+		 */
+		reserveBottom?: number;
 		/** Fired once the image loads, reporting its natural pixel dimensions. */
 		onImageLoad?: (naturalWidth: number, naturalHeight: number) => void;
 		/**
@@ -197,9 +206,11 @@
 	}
 
 	/** object-contain fit factor so the natural-sized wrapper fits the viewer at scale = 1. */
+	let controlsH = $state(0);
+	const reserved = $derived(reserveBottom ? Math.min(viewerH * 0.38, reserveBottom + controlsH + 24) : 0);
 	const baseScale = $derived(
 		naturalWidth > 0 && naturalHeight > 0 && viewerW > 0 && viewerH > 0
-			? Math.min(viewerW / naturalWidth, viewerH / naturalHeight)
+			? Math.min(viewerW / naturalWidth, (viewerH - reserved) / naturalHeight)
 			: 1,
 	);
 
@@ -213,7 +224,7 @@
 
 	// Zooming, resetting or resizing moves the picture under a resting pointer
 	$effect(() => {
-		void [scale, tx, ty, baseScale];
+		void [scale, tx, ty, baseScale, reserved];
 		untrack(() => {
 			if (pointerAt) pointerAt = pointAt(pointerAt.cx, pointerAt.cy);
 		});
@@ -373,7 +384,7 @@
 		const rect = viewerEl.getBoundingClientRect();
 		const zoom = rootZoom();
 		const dx = (clientX - (rect.left + rect.width / 2)) / zoom;
-		const dy = (clientY - (rect.top + rect.height / 2)) / zoom;
+		const dy = (clientY - (rect.top + rect.height / 2)) / zoom + reserved / 2;
 		const ratio = next / scale;
 		tx = dx - (dx - tx) * ratio;
 		ty = dy - (dy - ty) * ratio;
@@ -389,6 +400,8 @@
 	function handleWheel(e: WheelEvent) {
 		// Scroll-to-Zoom off: the wheel does nothing on the image (classic behaviour)
 		if (controls && !scrollZoom) return;
+		// Lists in menus and bars on the stage scroll
+		if ((e.target as HTMLElement | null)?.closest?.('[data-viewport-chrome]')) return;
 		e.preventDefault();
 		if (e.deltaY === 0) return;
 		const now = performance.now();
@@ -449,6 +462,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	bind:this={viewerEl}
+	data-viewport
 	class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden bg-neutral-900 select-none touch-none {loupeVisible ? 'loupe-active' : ''}"
 	style="cursor: {dragAdjustMode ? 'ew-resize' : isPanning ? 'grabbing' : cursor};"
 	onpointerdown={onViewerPointerDown}
@@ -466,7 +480,7 @@
 			class="relative shrink-0"
 			style="width: {naturalWidth > 0 ? naturalWidth + 'px' : 'auto'}; height: {naturalHeight > 0
 				? naturalHeight + 'px'
-				: 'auto'}; transform: translate({tx}px, {ty}px) scale({scale * baseScale}); transform-origin: center center;"
+				: 'auto'}; transform: translate({tx}px, {ty - reserved / 2}px) scale({scale * baseScale}); transform-origin: center center;"
 		>
 			<img
 				bind:this={imgEl}
@@ -492,7 +506,7 @@
 
 	<!-- Drag-adjust mode indicator -->
 	{#if dragAdjustMode && imageLoaded}
-		<div class="absolute top-3 right-3 z-10 rounded-md border border-neutral-700/60 bg-neutral-900/90 backdrop-blur-sm px-3 py-1.5 shadow-lg">
+		<div class="viewport-bar absolute top-3 right-3 z-10 rounded-md border border-neutral-700/60 bg-neutral-900/90 backdrop-blur-sm px-3 py-1.5 shadow-lg">
 			<div class="flex items-center gap-2 text-xs">
 				{#if dragAdjustMode === 'brightness'}
 					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 text-amber-400">
@@ -552,6 +566,7 @@
 
 	<!-- Hint line above the control bar: one column, so a bar that wraps never covers the hint -->
 	<div class="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-2">
+		{@render bottomChrome?.()}
 		{#if hintText}
 			<div class="max-w-full rounded-md bg-neutral-900/80 backdrop-blur-sm px-3 py-1.5">
 				<p class="text-center text-[11px] text-neutral-400">{hintText}</p>
@@ -562,16 +577,17 @@
 		{#if controls && imageDataUrl}
 			<div
 				data-viewport-chrome
-				class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-1.5 rounded-md border border-neutral-700/60 bg-neutral-900/90 px-3 py-2 text-xs text-neutral-300 shadow-lg backdrop-blur-sm"
+				bind:offsetHeight={controlsH}
+				class="viewport-bar pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-md border border-neutral-700/60 bg-neutral-900/90 px-3 py-2 text-xs text-neutral-300 shadow-lg backdrop-blur-sm"
 			>
 				<label class="flex items-center gap-2" title="B">
 					<span class="text-neutral-400">{i18n.t.imaging.brightness}</span>
-					<input type="range" min={adjustRange[0]} max={adjustRange[1]} step="1" bind:value={brightness} class="h-1 w-24 accent-primary" />
+					<input type="range" min={adjustRange[0]} max={adjustRange[1]} step="1" bind:value={brightness} class="h-1 w-20 accent-primary" />
 					<span class="w-9 text-right font-mono tabular-nums">{brightness}%</span>
 				</label>
 				<label class="flex items-center gap-2" title="C">
 					<span class="text-neutral-400">{i18n.t.imaging.contrast}</span>
-					<input type="range" min={adjustRange[0]} max={adjustRange[1]} step="1" bind:value={contrast} class="h-1 w-24 accent-primary" />
+					<input type="range" min={adjustRange[0]} max={adjustRange[1]} step="1" bind:value={contrast} class="h-1 w-20 accent-primary" />
 					<span class="w-9 text-right font-mono tabular-nums">{contrast}%</span>
 				</label>
 				<label class="flex items-center gap-2" title="Z">
@@ -583,7 +599,7 @@
 						step="10"
 						value={Math.round(scale * 100)}
 						oninput={(e) => (scale = Number((e.currentTarget as HTMLInputElement).value) / 100)}
-						class="h-1 w-24 accent-primary"
+						class="h-1 w-20 accent-primary"
 					/>
 					<span class="w-10 text-right font-mono tabular-nums">{Math.round(scale * 100)}%</span>
 				</label>

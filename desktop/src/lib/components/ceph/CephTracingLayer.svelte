@@ -8,7 +8,7 @@
 	 * only placed landmarks and freehand endpoints opt in, for selecting and dragging.
 	 */
 	import type { CephFreehandDistance, CephTemplate } from '$lib/types';
-	import type { XY } from '$lib/services/ceph/geometry';
+	import { smoothPath, type XY } from '$lib/services/ceph/geometry';
 	import type { CephScale, ShownMeasurement } from '$lib/services/ceph/analysis';
 	import { freehandMm, geometryAnchor, vertexArc } from '$lib/services/ceph/analysis';
 	import { CALIBRATION_POINTS, landmarkCode } from '$lib/services/ceph/standard-template';
@@ -145,18 +145,10 @@
 			.filter((s): s is { a: XY; b: XY; color: string | undefined } => !!s),
 	);
 
-	/** Soft-tissue profile: quadratic curve through the placed soft-tissue points in template order (classic algorithm). */
+	/** Soft-tissue profile: smooth line through every placed soft-tissue point, in template order. */
 	const softPath = $derived.by(() => {
 		const pts = definition.points.filter((p) => p.type === 'soft_tissue').map((p) => points.get(p.name)).filter((p): p is XY => !!p);
-		if (pts.length < 3) return '';
-		let d = `M ${pts[0].x} ${pts[0].y}`;
-		for (let i = 1; i < pts.length - 1; i++) {
-			const c = pts[i];
-			const n = pts[i + 1];
-			d += ` Q ${c.x} ${c.y} ${(c.x + n.x) / 2} ${(c.y + n.y) / 2}`;
-		}
-		const last = pts[pts.length - 1];
-		return `${d} L ${last.x} ${last.y}`;
+		return pts.length < 3 ? '' : smoothPath(pts);
 	});
 
 	const markers = $derived(
