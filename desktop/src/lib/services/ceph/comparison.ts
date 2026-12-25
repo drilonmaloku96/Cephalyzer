@@ -10,7 +10,7 @@
  * Drawn are the anatomical outlines (`overlays.ts`) and the soft-tissue profile — on
  * screen dashed on dark, in the PDF solid on white.
  */
-import type { CephAnalysisChartData, CephFreehandDistance, CephLandmark, CephMeasurementGroup, CephMeasurementResult, CephMeasurementStatus, CephTemplate, TimelineEntry } from '$lib/types';
+import type { CephAnalysisChartData, CephFreehandDistance, CephLandmark, CephMeasurementGroup, CephMeasurementResult, CephMeasurementStatus, CephTemplate, CephUnit, TimelineEntry } from '$lib/types';
 import type { XY } from './geometry';
 import { allPoints, calibrationScale, computeResults } from './analysis';
 import { buildOverlays, type CephOverlayPath } from './overlays';
@@ -269,7 +269,7 @@ export interface ComparisonRow {
 	key: string;
 	label: string;
 	group: CephMeasurementGroup;
-	unit: 'deg' | 'mm';
+	unit: CephUnit;
 	a: number | null;
 	b: number | null;
 	/** b − a */
@@ -339,7 +339,7 @@ export interface TrendRow {
 	key: string;
 	label: string;
 	group: CephMeasurementGroup;
-	unit: 'deg' | 'mm';
+	unit: CephUnit;
 	norm: number | null;
 	sd: number | null;
 	/** One value per column (null = not measured in that analysis). */

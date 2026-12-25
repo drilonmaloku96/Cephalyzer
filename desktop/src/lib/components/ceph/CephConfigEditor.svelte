@@ -8,6 +8,7 @@
 	 * Esc closes it (a capture listener consumes the key so the ceph tool's FullScreenView
 	 * and shortcuts underneath don't also react).
 	 */
+	import { baseTemplate } from '$lib/services/ceph/builtin-templates';
 	import { onDestroy } from 'svelte';
 	import type { CephAnalysisChartData, CephTemplate } from '$lib/types';
 	import type { XY } from '$lib/services/ceph/geometry';
@@ -82,6 +83,7 @@
 		if (!name) return;
 		const created = await cephTemplates.create({
 			...cloneTemplate(data.definition),
+			basedOn: baseTemplate(data.definition).id,
 			id: newTemplateId(),
 			name,
 			description: saveDescription.trim(),

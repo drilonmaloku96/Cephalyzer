@@ -9,6 +9,7 @@
  * Coordinates are stored in the ORIGINAL image's natural pixel frame
  * (`metadata.imageInfo.width/height`), even when the embedded image is smaller.
  */
+import { unitSuffix } from '$lib/services/ceph/units';
 import type {
 	CephAngleDef,
 	CephDistanceDef,
@@ -412,11 +413,11 @@ export function writeCephFile(input: CephWriteInput): string {
 	// Classic's comparison mode reads these outlines; DentVault regenerates them from the landmarks
 	const overlays = overlaysForCephFile(constructed, Math.round(input.imageWidth), Math.round(input.imageHeight));
 	const fmtStd = (r: CephMeasurementResult) =>
-		r.norm == null ? 'Custom' : r.unit === 'deg' ? `${r.norm}° ± ${r.sd ?? 0}°` : `${r.norm} mm ± ${r.sd ?? 0} mm`;
-	const exported = (unit: 'deg' | 'mm') =>
+		r.norm == null ? 'Custom' : `${r.norm}${unitSuffix(r.unit)} ± ${r.sd ?? 0}${unitSuffix(r.unit)}`;
+	const exported = (angular: boolean) =>
 		input.measurements
-			.filter((r) => r.unit === unit && r.group !== 'freehand' && r.value != null)
-			.map((r) => ({ name: r.key, value: r.value!, standard: fmtStd(r), unit: unit === 'deg' ? '°' : 'mm', isCustom: r.group === 'custom' }));
+			.filter((r) => (r.unit === 'deg') === angular && r.group !== 'freehand' && r.value != null)
+			.map((r) => ({ name: r.key, value: r.value!, standard: fmtStd(r), unit: unitSuffix(r.unit).trim(), isCustom: r.group === 'custom' }));
 
 	const block: CephFileBlock = {
 		schemaVersion: 1,
@@ -478,7 +479,7 @@ export function writeCephFile(input: CephWriteInput): string {
 		})),
 		angles,
 		distances,
-		measurements: { angular: exported('deg'), linear: exported('mm') },
+		measurements: { angular: exported(true), linear: exported(false) },
 		dentvault: block,
 	};
 	return JSON.stringify(file);

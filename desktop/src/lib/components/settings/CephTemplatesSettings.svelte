@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Clinical → Cephalometric templates: the saved templates (built-in Standard +
+	 * Settings → Clinical → Cephalometric templates: the saved templates (built-in ones +
 	 * the practice's own), with new / duplicate / import (template file or .ceph) / export /
 	 * delete / default, and the full template editor in a FullScreenView. Edits autosave.
 	 * Analyses keep their own copy and offer "Update to template" in the ceph tool.
@@ -61,7 +61,7 @@
 		if (!editing) return;
 		const snapshot = $state.snapshot(editing) as CephTemplate;
 		if (!snapshot.name.trim()) snapshot.name = t.scratchName;
-		if (cephTemplates.isBuiltIn(snapshot.id)) await cephTemplates.saveStandardEdits(snapshot);
+		if (cephTemplates.isBuiltIn(snapshot.id)) await cephTemplates.saveBuiltInEdits(snapshot);
 		else await cephTemplates.update(snapshot);
 	}
 
@@ -110,9 +110,9 @@
 		}
 	}
 
-	async function resetStandard() {
+	async function resetBuiltIn(tpl: CephTemplate) {
 		if (!confirm(t.resetConfirm)) return;
-		await cephTemplates.resetStandard();
+		await cephTemplates.resetBuiltIn(tpl.id);
 	}
 
 	const counts = (tpl: CephTemplate) =>
@@ -131,15 +131,15 @@
 		<p class="text-sm text-muted-foreground">{t.settingsDescription}</p>
 	</div>
 
-	{#if cephTemplates.standardModified}
+	{#each cephTemplates.list.filter((x) => cephTemplates.isModified(x.id)) as tpl (tpl.id)}
 		<div class="flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning-light/50 px-4 py-3">
 			<div class="min-w-0 flex-1">
-				<p class="text-sm font-semibold text-warning">{t.settingsModified}</p>
+				<p class="text-sm font-semibold text-warning">{t.settingsModified}: {tpl.name}</p>
 				<p class="text-xs text-muted-foreground">{t.settingsModifiedHint}</p>
 			</div>
-			<Button variant="outline" size="sm" onclick={resetStandard}>{t.resetDefault}</Button>
+			<Button variant="outline" size="sm" onclick={() => resetBuiltIn(tpl)}>{t.resetDefault}</Button>
 		</div>
-	{/if}
+	{/each}
 
 	<div class="flex flex-wrap items-center gap-2">
 		<Button size="sm" onclick={createEmpty}>{t.newEmpty}</Button>

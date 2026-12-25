@@ -1,6 +1,7 @@
 /**
- * The built-in "Standard Cephalometric Analysis" template plus the English display
- * labels, hints and groups for its landmark and measurement keys.
+ * The parts the built-in templates are made of (builtin-templates.ts): every known
+ * landmark, reference line and interpretation text, plus the English display labels,
+ * hints and groups for the landmark and measurement keys.
  *
  * Ported from Cephalyzer (src/data/default-templates.ts, default-descriptions.ts,
  * stores/slices/defaults.ts). The template keeps Cephalyzer's names as KEYS — the
@@ -8,48 +9,49 @@
  * tables below give each key its English label. Like the Facial Analysis templates,
  * these clinical names live with the template data, not in i18n.
  */
-import type {
-	CephAngleDef,
-	CephDistanceDef,
-	CephMeasurementDescription,
-	CephMeasurementGroup,
-	CephPointDef,
-	CephTemplate,
-} from '$lib/types';
-import { defaultStandards } from './engine';
-
-export const STANDARD_TEMPLATE_ID = 'standard-cephalometric';
+import type { CephMeasurementDescription, CephMeasurementGroup, CephPointDef, CephTemplate } from '$lib/types';
 
 /** Ruler marks used for calibration (permanent in every template). */
 export const CALIBRATION_POINTS = ['IP1', 'IP2'] as const;
 
-const POINTS: CephPointDef[] = [
+/** Every landmark the engine knows, in placement order; each template takes the ones it needs. */
+export const ALL_POINTS: CephPointDef[] = [
 	{ name: 'IP1', description: 'Initial reference point for measurement standardization', type: 'reference', visible: true },
 	{ name: 'IP2', description: 'Secondary reference point for angular and linear measurements', type: 'reference', visible: true },
-	{ name: 'N', description: 'Nasion - Most anterior point of frontonasal suture', type: 'standard', visible: true },
-	{ name: 'S', description: 'Sella - Center of sella turcica', type: 'standard', visible: true },
-	{ name: 'A', description: 'A Point (Subspinale) - Deepest point on anterior maxillary alveolar process', type: 'standard', visible: true },
-	{ name: 'B', description: 'B Point (Supramentale) - Deepest point on anterior mandibular symphysis', type: 'standard', visible: true },
-	{ name: 'Ba', description: 'Basion - Lowest point on anterior rim of foramen magnum', type: 'standard', visible: true },
-	{ name: 'Ar', description: 'Articulare - Intersection of posterior ramus and inferior cranial base', type: 'standard', visible: true },
-	{ name: 'T1', description: 'First temporal reference point', type: 'reference', visible: true },
-	{ name: 'T2', description: 'Second temporal reference point', type: 'reference', visible: true },
-	{ name: 'Me', description: 'Menton - Most inferior point of mandibular symphysis', type: 'standard', visible: true },
-	{ name: 'Pog', description: 'Pogonion - Most anterior point of mandibular symphysis', type: 'standard', visible: true },
+	{ name: 'N', description: 'Nasion - Junction of the frontal and nasal bones at the frontonasal suture', type: 'standard', visible: true },
+	{ name: 'S', description: 'Sella - Geometric centre of the sella turcica', type: 'standard', visible: true },
+	{ name: 'Po', description: 'Porion - Highest point of the bony external auditory meatus', type: 'standard', visible: true },
+	{ name: 'Or', description: 'Orbitale - Lowest point of the orbital rim', type: 'standard', visible: true },
+	{ name: 'Pt', description: 'Pterygoid point - Upper rear edge of the pterygomaxillary fissure', type: 'standard', visible: true },
+	{ name: 'A', description: 'A point - Most posterior point on the anterior contour of the upper alveolar process', type: 'standard', visible: true },
+	{ name: 'B', description: 'B point - Most posterior point on the anterior contour of the lower alveolar process', type: 'standard', visible: true },
+	{ name: 'Ba', description: 'Basion - Lowest and most posterior point of the anterior rim of the foramen magnum (clivus)', type: 'standard', visible: true },
+	{ name: 'Ar', description: 'Articulare - Intersection of the lower border of the clivus and the posterior contour of the ascending ramus', type: 'standard', visible: true },
+	{ name: 'Co', description: 'Condylion - Most posterior-superior point of the mandibular condyle', type: 'standard', visible: true },
+	{ name: 'DC', description: 'Condylar neck centre on the Ba-N line', type: 'standard', visible: true },
+	{ name: 'Xi', description: 'Centre of the mandibular ramus', type: 'standard', visible: true },
+	{ name: 'T1', description: 'Posterior tangent point (TgP) - TgP — most posterior point of the mandibular angle: tangent from articulare to the posterior border of the ramus', type: 'reference', visible: true },
+	{ name: 'T2', description: 'Anterior tangent point (TgA) - TgA — lowest point of the mandibular angle: tangent from menton to the lower border of the mandible', type: 'reference', visible: true },
+	{ name: 'Me', description: 'Menton - Lowest point of the mandibular symphysis and bony chin', type: 'standard', visible: true },
+	{ name: 'Pog', description: 'Pogonion - Most anterior point of the mandibular symphysis, tip of the bony chin', type: 'standard', visible: true },
+	{ name: 'Pm', description: 'Protuberance menti - Symphysis contour changing from concave to convex above pogonion', type: 'standard', visible: true },
+	{ name: 'D', description: 'Centre of the mandibular symphysis', type: 'standard', visible: true },
 	{ name: 'Gn', description: 'Gnathion - Most anterior-inferior point of mandibular symphysis', type: 'standard', visible: true },
-	{ name: 'Go', description: 'Gonion - Most posterior-inferior point of mandibular angle (calculated as intersection of T1-Ar and T2-Me lines)', type: 'intersection', visible: true },
-	{ name: 'Spa', description: 'Spina Nasalis Anterior - Tip of anterior nasal spine', type: 'standard', visible: true },
-	{ name: 'Spp', description: 'Spina Nasalis Posterior - Tip of posterior nasal spine', type: 'standard', visible: true },
-	{ name: 'OK IS1', description: 'Upper Central Incisor Edge - Incisal edge of maxillary central incisor', type: 'standard', visible: true },
-	{ name: 'OK Ap1', description: 'Upper Central Incisor Apex - Root apex of maxillary central incisor', type: 'standard', visible: true },
-	{ name: 'UK IS1', description: 'Lower Central Incisor Edge - Incisal edge of mandibular central incisor', type: 'standard', visible: true },
-	{ name: 'UK AP1', description: 'Lower Central Incisor Apex - Root apex of mandibular central incisor', type: 'standard', visible: true },
+	{ name: 'Go', description: 'Gonion - Calculated: jaw-angle point, intersection of the tangents Ar–TgP (T1) and Me–TgA (T2)', type: 'intersection', visible: true },
+	{ name: 'cGn', description: 'Constructed gnathion - Facial line N-Pog and mandibular plane T2-Me', type: 'intersection', visible: true, intersectionData: { type: 'line-line', lineNames: ['N-Pg Line', 'T2-Me Line'] } },
+	{ name: 'Spa', description: 'Anterior nasal spine - Most anterior point of the bony nasal floor (SpA)', type: 'standard', visible: true },
+	{ name: 'Spp', description: 'Posterior nasal spine - Most posterior point of the bony nasal floor (SpP)', type: 'standard', visible: true },
+	{ name: 'Sp', description: 'Spinal plane point (Sp) - Calculated: intersection of the lines SpA–SpP and N–Me', type: 'intersection', visible: true, intersectionData: { type: 'line-line', lineNames: ['Spa-Spp Line', 'N-Me Line'] } },
+	{ name: 'OK IS1', description: 'U1 incisal edge - Incisal edge of the upper central incisor', type: 'standard', visible: true },
+	{ name: 'OK Ap1', description: 'U1 root apex - Root apex of the upper central incisor', type: 'standard', visible: true },
+	{ name: 'UK IS1', description: 'L1 incisal edge - Incisal edge of the lower central incisor', type: 'standard', visible: true },
+	{ name: 'UK AP1', description: 'L1 root apex - Root apex of the lower central incisor', type: 'standard', visible: true },
 	{ name: 'LM Cusp', description: 'Lower Molar Cusp - Mesial cusp tip of mandibular first molar (essential for occlusal plane and Wits calculations)', type: 'standard', visible: true },
-	{ name: 'OA', description: 'Intersection point with A Point line', type: 'intersection', visible: true },
-	{ name: 'OB', description: 'Intersection point with B Point line', type: 'intersection', visible: true },
+	{ name: 'OA', description: 'A point projected onto the occlusal plane (Wits)', type: 'intersection', visible: true },
+	{ name: 'OB', description: 'B point projected onto the occlusal plane (Wits)', type: 'intersection', visible: true },
 	{ name: "G'", description: 'Soft Tissue Glabella - Most prominent point of soft tissue forehead (Starting point)', type: 'soft_tissue', visible: true },
 	{ name: "N'", description: 'Soft Tissue Nasion - Deepest point of nasofrontal angle (Forehead-nose transition)', type: 'soft_tissue', visible: true },
-	{ name: 'NSp', description: 'Nasal Spine - Soft tissue nasal spine point', type: 'soft_tissue', visible: true },
+	{ name: 'NSp', description: 'Soft-tissue point on the nasal dorsum', type: 'soft_tissue', visible: true },
 	{ name: 'Prn', description: 'Pronasale - Most protruded point of nose tip (Nasal apex)', type: 'soft_tissue', visible: true },
 	{ name: 'Columella', description: 'Base of nasal columella (Nose base transition point)', type: 'soft_tissue', visible: true },
 	{ name: 'Columella 2', description: 'Secondary columella reference point', type: 'soft_tissue', visible: true },
@@ -66,7 +68,7 @@ const POINTS: CephPointDef[] = [
 	{ name: "Me'", description: 'Menton Mollis - Most inferior point of soft tissue chin (Endpoint)', type: 'soft_tissue', visible: true },
 ];
 
-const LINES = [
+export const ALL_LINES = [
 	{ name: 'S-N Line', pointNames: ['S', 'N'], visible: false },
 	{ name: 'N-A Line', pointNames: ['N', 'A'], visible: false },
 	{ name: 'N-B Line', pointNames: ['N', 'B'], visible: false },
@@ -83,27 +85,15 @@ const LINES = [
 	{ name: 'IP1-IP2 Reference', pointNames: ['IP1', 'IP2'], visible: false },
 	{ name: "N'-Pog' Line", pointNames: ["N'", "Pog'"], visible: false },
 	{ name: "Prn-Pog' Line", pointNames: ['Prn', "Pog'"], visible: true, color: 'orange' },
+	{ name: 'N-Me Line', pointNames: ['N', 'Me'], visible: false },
+	{ name: 'Frankfort Horizontal', pointNames: ['Po', 'Or'], visible: false },
+	{ name: 'A-Pog Line', pointNames: ['A', 'Pog'], visible: false },
+	{ name: 'S-Gn Line', pointNames: ['S', 'Gn'], visible: false },
+	{ name: 'Ba-N Line', pointNames: ['Ba', 'N'], visible: false },
+	{ name: 'Pt-Gn Line', pointNames: ['Pt', 'cGn'], visible: false },
 ] satisfies CephTemplate['lines'];
 
-/** Named clinical angles, computed by the engine by name (template order = display order). */
-const ANGLES: CephAngleDef[] = [
-	'SNA', 'SNB', 'ANB', 'SNPg', 'NSBa', 'Gn-Go-Ar', 'ML-NSL', 'NL-NSL', 'ML-NL',
-	'H-Winkel', 'Nasolabialwinkel', 'Interinzisalwinkel', '1er-NA', '1er-NB',
-	"G'-Sn-Pog'", 'Mentolabial Angle',
-].map((name) => ({
-	name,
-	type: ['H-Winkel', 'Nasolabialwinkel', "G'-Sn-Pog'", 'Mentolabial Angle'].includes(name) ? 'three_point' : 'line_line',
-	visible: true,
-}));
-
-/** Named clinical distances (mm, need calibration). */
-const DISTANCES: CephDistanceDef[] = ['Wits', '1er-NA (mm)', '1er-NB (mm)', 'Kinngrübchen-NB (mm)'].map((name) => ({
-	name,
-	type: 'specific',
-	visible: true,
-}));
-
-const DESCRIPTIONS: Record<string, CephMeasurementDescription> = {
+export const DESCRIPTIONS: Record<string, CephMeasurementDescription> = {
 	SNA: {
 		negative2SD: 'Severe maxillary retrognathism indicating Class III skeletal pattern.',
 		negative1SD: 'Moderate maxillary retrognathism, consider advancement procedures.',
@@ -214,21 +204,58 @@ const DESCRIPTIONS: Record<string, CephMeasurementDescription> = {
 	},
 };
 
-export const STANDARD_TEMPLATE: CephTemplate = {
-	id: STANDARD_TEMPLATE_ID,
-	name: 'Standard Cephalometric Analysis',
-	description: 'Complete cephalometric analysis with all primary landmarks, reference lines, and angular measurements',
-	version: 2,
-	points: POINTS,
-	lines: LINES,
-	angles: ANGLES,
-	distances: DISTANCES,
-	analysisStandards: Object.fromEntries(
-		Object.entries(defaultStandards).map(([name, s]) => [name, { value: s.value, deviation: s.deviation }]),
-	),
-	measurementDescriptions: DESCRIPTIONS,
-	createdAt: '2024-01-01T00:00:00.000Z',
+/** [below the norm, above the norm] for the measurements added to classic's set. */
+const PHRASES: Record<string, [string, string]> = {
+	'N-Sp:Sp-Me (%)': ['long lower face (skeletally open)', 'short lower face (skeletally deep)'],
+	'S-Go:N-Me (%)': ['short posterior face, vertical growth pattern', 'long posterior face, horizontal growth pattern'],
+	'U1-NL': ['retroclined upper incisors', 'proclined upper incisors'],
+	'L1-ML': ['retroclined lower incisors', 'proclined lower incisors'],
+	'Holdaway (mm)': ['retruded lower incisors in relation to the chin', 'protruded lower incisors in relation to the chin'],
+	'Overjet (mm)': ['reduced or reverse overjet', 'increased overjet'],
+	'Overbite (mm)': ['reduced overbite or open bite', 'deep bite'],
+	SND: ['retrognathic mandible', 'prognathic mandible'],
+	'OcP-SN': ['flat occlusal plane', 'steep occlusal plane'],
+	'GoGn-SN': ['flat mandibular plane, horizontal pattern', 'steep mandibular plane, vertical pattern'],
+	'FH-NPog': ['retruded chin', 'prominent chin'],
+	'N-A-Pog': ['concave skeletal profile', 'convex skeletal profile'],
+	'AB-NPog': ['Class II denture base relationship', 'Class III denture base relationship'],
+	FMA: ['flat mandibular plane, horizontal pattern', 'steep mandibular plane, vertical pattern'],
+	FMIA: ['proclined lower incisors', 'retroclined lower incisors'],
+	'Y-Axis': ['forward growth direction', 'downward growth direction'],
+	'OcP-FH': ['flat occlusal plane', 'steep occlusal plane'],
+	'L1-OcP': ['retroclined lower incisors', 'proclined lower incisors'],
+	'U1-APog (mm)': ['retruded upper incisors', 'protruded upper incisors'],
+	'A-NPerp (mm)': ['retruded maxilla', 'protruded maxilla'],
+	'Pog-NPerp (mm)': ['retruded mandible', 'protruded mandible'],
+	'Co-A (mm)': ['short midface', 'long midface'],
+	'Co-Gn (mm)': ['short mandible', 'long mandible'],
+	'CoGn-CoA (mm)': ['small length difference between the jaws (Class II tendency)', 'large length difference between the jaws (Class III tendency)'],
+	'Spa-Me (mm)': ['short lower face', 'long lower face'],
+	'U1-AVert (mm)': ['retruded upper incisors', 'protruded upper incisors'],
+	'Facial axis': ['vertical chin growth direction', 'horizontal chin growth direction'],
+	'Convexity (mm)': ['concave skeletal profile', 'convex skeletal profile'],
+	'Spa-Xi-Pm': ['short lower face (deep bite pattern)', 'long lower face (open bite pattern)'],
+	'DC-Xi-Pm': ['obtuse mandible (dolichofacial)', 'square mandible (brachyfacial)'],
+	'L1-APog (mm)': ['retruded lower incisors', 'protruded lower incisors'],
+	'L1-APog': ['retroclined lower incisors', 'proclined lower incisors'],
+	'U1-FH': ['retroclined upper incisors', 'proclined upper incisors'],
+	'Li-ELine (mm)': ['retruded lower lip', 'protruded lower lip'],
+	'N-S-Ar': ['closed saddle angle (anterior joint position)', 'open saddle angle (posterior joint position)'],
+	'S-Ar-Go': ['closed articular angle, forward mandible', 'open articular angle, retruded mandible'],
+	'Björk sum': ['horizontal growth pattern', 'vertical growth pattern'],
+	'Ar-Go-N': ['upright ramus component, less forward growth', 'inclined ramus component, more forward growth'],
+	'N-Go-Me': ['flat mandibular body, horizontal pattern', 'steep mandibular body, vertical pattern'],
 };
+for (const [name, [low, high]] of Object.entries(PHRASES)) {
+	DESCRIPTIONS[name] = {
+		negative2SD: `Clearly outside the norm: ${low}.`,
+		negative1SD: `Slightly outside the norm: ${low}.`,
+		positive1SD: `Slightly outside the norm: ${high}.`,
+		positive2SD: `Clearly outside the norm: ${high}.`,
+	};
+}
+DESCRIPTIONS['H-NB'] = DESCRIPTIONS['H-Winkel'];
+DESCRIPTIONS['Ar-Go-Me'] = DESCRIPTIONS['Gn-Go-Ar'];
 
 // ── English labels ─────────────────────────────────────────────────────────
 
@@ -241,23 +268,33 @@ export interface CephLabel {
 export const LANDMARK_LABELS: Record<string, CephLabel> = {
 	IP1: { label: 'Ruler mark 1', hint: "First mark on the radiograph's ruler — calibration" },
 	IP2: { label: 'Ruler mark 2', hint: 'Second ruler mark, a known distance from the first' },
-	N: { label: 'Nasion', hint: 'Most anterior point of the frontonasal suture' },
-	S: { label: 'Sella', hint: 'Centre of the sella turcica' },
-	A: { label: 'A point', hint: 'Subspinale — deepest point of the anterior maxillary alveolar process' },
-	B: { label: 'B point', hint: 'Supramentale — deepest point of the anterior mandibular symphysis' },
-	Ba: { label: 'Basion', hint: 'Lowest point on the anterior rim of the foramen magnum' },
-	Ar: { label: 'Articulare', hint: 'Intersection of the posterior ramus border and the inferior cranial base' },
-	T1: { label: 'Ramus tangent point', hint: 'Point on the posterior ramus border — T1–Ar is the ramus tangent' },
-	T2: { label: 'Mandibular tangent point', hint: 'Point on the lower mandibular border — T2–Me is the mandibular plane' },
-	Me: { label: 'Menton', hint: 'Most inferior point of the mandibular symphysis' },
-	Pog: { label: 'Pogonion', hint: 'Most anterior point of the mandibular symphysis' },
+	N: { label: 'Nasion', hint: 'Junction of the frontal and nasal bones at the frontonasal suture' },
+	S: { label: 'Sella', hint: 'Geometric centre of the sella turcica' },
+	Po: { label: 'Porion', hint: 'Highest point of the bony ear canal — the anatomic porion, not the ear rod' },
+	Or: { label: 'Orbitale', hint: 'Lowest point of the orbital rim — Po–Or is the Frankfort horizontal' },
+	Pt: { label: 'Pterygoid point', hint: 'Upper rear edge of the pterygomaxillary fissure' },
+	Co: { label: 'Condylion', hint: 'Most posterior-superior point of the condyle' },
+	DC: { label: 'Condyle centre', hint: 'Centre of the condylar neck on the Ba–N line' },
+	Xi: { label: 'Xi point', hint: 'Centre of the mandibular ramus' },
+	Pm: { label: 'Protuberance menti', hint: 'Where the symphysis contour turns from concave to convex, above pogonion' },
+	D: { label: 'D point', hint: 'Centre of the mandibular symphysis' },
+	cGn: { label: 'Constructed gnathion', hint: 'Calculated: facial line (N–Pog) × mandibular plane (T2–Me)' },
+	Sp: { label: 'Spinal plane point (Sp)', hint: 'Calculated: intersection of the lines SpA–SpP and N–Me' },
+	A: { label: 'A point', hint: 'Most posterior point on the anterior contour of the upper alveolar process' },
+	B: { label: 'B point', hint: 'Most posterior point on the anterior contour of the lower alveolar process' },
+	Ba: { label: 'Basion', hint: 'Lowest and most posterior point of the anterior rim of the foramen magnum (clivus)' },
+	Ar: { label: 'Articulare', hint: 'Intersection of the lower border of the clivus and the posterior contour of the ascending ramus' },
+	T1: { label: 'Posterior tangent point (TgP)', hint: 'TgP — most posterior point of the mandibular angle: tangent from articulare to the posterior border of the ramus' },
+	T2: { label: 'Anterior tangent point (TgA)', hint: 'TgA — lowest point of the mandibular angle: tangent from menton to the lower border of the mandible' },
+	Me: { label: 'Menton', hint: 'Lowest point of the mandibular symphysis and bony chin' },
+	Pog: { label: 'Pogonion', hint: 'Most anterior point of the mandibular symphysis, tip of the bony chin' },
 	Gn: { label: 'Gnathion', hint: 'Most anterior-inferior point of the mandibular symphysis' },
-	Go: { label: 'Gonion', hint: 'Calculated: intersection of the ramus tangent (T1–Ar) and the mandibular plane (T2–Me)' },
-	Spa: { label: 'Anterior nasal spine', hint: 'Tip of the anterior nasal spine (ANS)' },
-	Spp: { label: 'Posterior nasal spine', hint: 'Tip of the posterior nasal spine (PNS)' },
-	'OK IS1': { label: 'U1 incisal edge', hint: 'Incisal edge of the most prominent upper central incisor' },
+	Go: { label: 'Gonion', hint: 'Calculated: jaw-angle point, intersection of the tangents Ar–TgP (T1) and Me–TgA (T2)' },
+	Spa: { label: 'Anterior nasal spine', hint: 'Most anterior point of the bony nasal floor (SpA)' },
+	Spp: { label: 'Posterior nasal spine', hint: 'Most posterior point of the bony nasal floor (SpP)' },
+	'OK IS1': { label: 'U1 incisal edge', hint: 'Incisal edge of the upper central incisor' },
 	'OK Ap1': { label: 'U1 root apex', hint: 'Root apex of the upper central incisor' },
-	'UK IS1': { label: 'L1 incisal edge', hint: 'Incisal edge of the most prominent lower central incisor' },
+	'UK IS1': { label: 'L1 incisal edge', hint: 'Incisal edge of the lower central incisor' },
 	'UK AP1': { label: 'L1 root apex', hint: 'Root apex of the lower central incisor' },
 	'LM Cusp': { label: 'Lower molar cusp', hint: 'Mesial cusp tip of the lower first molar — defines the occlusal plane with L1' },
 	OA: { label: 'A on occlusal plane', hint: 'Calculated: A point projected onto the occlusal plane (Wits)' },
@@ -303,10 +340,51 @@ export const MEASUREMENT_LABELS: Record<string, CephMeasurementLabel> = {
 	'1er-NB': { label: 'L1–NB', hint: 'Lower incisor inclination to the N-B line', group: 'dental' },
 	'1er-NA (mm)': { label: 'U1–NA (mm)', hint: 'Upper incisor edge to the N-A line', group: 'dental' },
 	'1er-NB (mm)': { label: 'L1–NB (mm)', hint: 'Lower incisor edge to the N-B line', group: 'dental' },
-	'H-Winkel': { label: 'Holdaway H angle', hint: "H line (Ls–Pog') to the soft-tissue facial line (N'–Pog')", group: 'soft_tissue' },
+	'H-Winkel': { label: "H angle (N'–Pog')", hint: "H line (Ls–Pog') to the soft-tissue facial line (N'–Pog')", group: 'soft_tissue' },
 	Nasolabialwinkel: { label: 'Nasolabial angle', hint: 'Prn–Sn–Ls', group: 'soft_tissue' },
 	"G'-Sn-Pog'": { label: 'Facial convexity', hint: "G'–Sn–Pog' (Legan-Burstone); positive = convex", group: 'soft_tissue' },
 	'Mentolabial Angle': { label: 'Mentolabial angle', hint: "Li–Infralabiale–Pog' (Legan-Burstone)", group: 'soft_tissue' },
+	"H-NB": { label: "H angle (N–B)", hint: "H line (Ls–Pog') to the bony N-B line (Hasund)", group: 'soft_tissue' },
+	"Ar-Go-Me": { label: "Gonial angle (Ar-Go-Me)", hint: "Angle of the mandible, measured at the mandibular plane (Hasund: Gn-tgo-Ar)", group: 'skeletal' },
+	"N-Sp:Sp-Me (%)": { label: "Anterior face height ratio", hint: "N–Sp' to Sp'–Me; low = open, high = deep", group: 'skeletal' },
+	"S-Go:N-Me (%)": { label: "Posterior / anterior face height", hint: "S–Go to N–Me (Jarabak ratio); low = vertical, high = horizontal growth", group: 'skeletal' },
+	"U1-NL": { label: "U1–NL", hint: "Upper incisor axis to the palatal plane", group: 'dental' },
+	"L1-ML": { label: "L1–ML (IMPA)", hint: "Lower incisor axis to the mandibular plane", group: 'dental' },
+	"Holdaway (mm)": { label: "Holdaway difference", hint: "L1–NB minus Pog–NB (mm)", group: 'dental' },
+	"Overjet (mm)": { label: "Overjet", hint: "Between the incisal edges, along the occlusal plane", group: 'dental' },
+	"Overbite (mm)": { label: "Overbite", hint: "Between the incisal edges, across the occlusal plane", group: 'dental' },
+	"SND": { label: "SND", hint: "Sagittal position of the mandible at the centre of the symphysis", group: 'skeletal' },
+	"OcP-SN": { label: "Occlusal plane–SN", hint: "Inclination of the occlusal plane to the cranial base", group: 'dental' },
+	"GoGn-SN": { label: "GoGn–SN", hint: "Mandibular plane (Go–Gn) to the cranial base", group: 'skeletal' },
+	"FH-NPog": { label: "Facial angle", hint: "N–Pog to the Frankfort horizontal (Downs; Ricketts: facial depth)", group: 'skeletal' },
+	"N-A-Pog": { label: "Angle of convexity", hint: "N–A to A–Pog; positive = convex", group: 'skeletal' },
+	"AB-NPog": { label: "A-B plane angle", hint: "A–B to the facial line N–Pog; negative = B behind A", group: 'skeletal' },
+	"FMA": { label: "FMA", hint: "Mandibular plane to the Frankfort horizontal", group: 'skeletal' },
+	"FMIA": { label: "FMIA", hint: "Lower incisor axis to the Frankfort horizontal", group: 'dental' },
+	"Y-Axis": { label: "Y axis", hint: "S–Gn to the Frankfort horizontal", group: 'skeletal' },
+	"OcP-FH": { label: "Cant of occlusal plane", hint: "Occlusal plane to the Frankfort horizontal", group: 'dental' },
+	"L1-OcP": { label: "L1–occlusal plane", hint: "Deviation of the lower incisor axis from a right angle to the occlusal plane", group: 'dental' },
+	"U1-APog (mm)": { label: "U1–A-Pog (mm)", hint: "Upper incisor edge to the A-Pog line", group: 'dental' },
+	"A-NPerp (mm)": { label: "A–nasion perpendicular", hint: "A point in front of (+) or behind (−) the perpendicular to Frankfort through N", group: 'skeletal' },
+	"Pog-NPerp (mm)": { label: "Pog–nasion perpendicular", hint: "Pogonion in front of (+) or behind (−) the perpendicular to Frankfort through N", group: 'skeletal' },
+	"Co-A (mm)": { label: "Midfacial length (Co–A)", hint: "Effective length of the midface", group: 'skeletal' },
+	"Co-Gn (mm)": { label: "Mandibular length (Co–Gn)", hint: "Effective length of the mandible", group: 'skeletal' },
+	"CoGn-CoA (mm)": { label: "Maxillomandibular difference", hint: "Mandibular minus midfacial length", group: 'skeletal' },
+	"Spa-Me (mm)": { label: "Lower anterior face height", hint: "ANS–Me", group: 'skeletal' },
+	"U1-AVert (mm)": { label: "U1–A vertical", hint: "Upper incisor edge to the perpendicular to Frankfort through A", group: 'dental' },
+	"Facial axis": { label: "Facial axis", hint: "Pt–Gn to Ba–N; below 90° = vertical growth", group: 'skeletal' },
+	"Convexity (mm)": { label: "Convexity of A", hint: "A point to the facial line N–Pog", group: 'skeletal' },
+	"Spa-Xi-Pm": { label: "Lower facial height", hint: "ANS–Xi–Pm", group: 'skeletal' },
+	"DC-Xi-Pm": { label: "Mandibular arc", hint: "Condyle axis (DC–Xi) to the corpus axis (Xi–Pm)", group: 'skeletal' },
+	"L1-APog (mm)": { label: "L1–A-Pog (mm)", hint: "Lower incisor edge to the A-Pog line", group: 'dental' },
+	"L1-APog": { label: "L1–A-Pog", hint: "Lower incisor inclination to the A-Pog line", group: 'dental' },
+	"U1-FH": { label: "U1–FH", hint: "Upper incisor axis to the Frankfort horizontal", group: 'dental' },
+	"Li-ELine (mm)": { label: "Lower lip–E line", hint: "Lower lip in front of (+) or behind (−) the line Prn–Pog'", group: 'soft_tissue' },
+	"N-S-Ar": { label: "Saddle angle", hint: "N–S–Ar", group: 'skeletal' },
+	"S-Ar-Go": { label: "Articular angle", hint: "S–Ar–Go", group: 'skeletal' },
+	"Björk sum": { label: "Sum of angles", hint: "Saddle + articular + gonial angle (Björk)", group: 'skeletal' },
+	"Ar-Go-N": { label: "Upper gonial angle", hint: "Ar–Go–N", group: 'skeletal' },
+	"N-Go-Me": { label: "Lower gonial angle", hint: "N–Go–Me", group: 'skeletal' },
 };
 
 /**

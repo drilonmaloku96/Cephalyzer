@@ -6,6 +6,7 @@
 	 *  - Over time: every analysis in the comparison, oldest X-ray first.
 	 * `files` starts the list; more can be added from any folder. Nothing is written but the PDF.
 	 */
+	import { unitSuffix } from '$lib/services/ceph/units';
 	import { onMount } from 'svelte';
 	import type { CephMeasurementGroup, CephMeasurementStatus } from '$lib/types';
 	import { prefs } from '$lib/stores/prefs.svelte';
@@ -162,7 +163,7 @@
 		s === 'normal' ? 'text-success' : s === 'warning' ? 'text-warning' : s === 'alert' ? 'text-critical' : 'text-muted-foreground';
 	const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
 	const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
-	const unitOf = (u: 'deg' | 'mm') => (u === 'deg' ? '°' : ' mm');
+	const unitOf = unitSuffix;
 
 	const summary = $derived(
 		(['normal', 'warning', 'alert'] as const).map((s) => {

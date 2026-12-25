@@ -13,6 +13,7 @@ import type {
 	CephMeasurementStatus,
 	CephPointDef,
 	CephTemplate,
+	CephUnit,
 } from '$lib/types';
 import {
 	MEASUREMENT_GEOMETRY,
@@ -23,6 +24,7 @@ import {
 	calculateSpecificDistance,
 	calculateThreePointAngle,
 	defaultStandards,
+	distanceUnit,
 	round1,
 } from './engine';
 import { distance, lineIntersection, perpendicularFoot, type XY } from './geometry';
@@ -229,8 +231,8 @@ function angleValue(t: CephTemplate, def: CephAngleDef, named: NamedPoint[], pts
 }
 
 function distanceValue(t: CephTemplate, def: CephDistanceDef, named: NamedPoint[], pts: Map<string, XY>, scale: CephScale | null): number | null {
+	if (def.type === 'specific') return calculateSpecificDistance(def.name, named, () => null, scale); // ratios need no scale
 	if (!scale) return null;
-	if (def.type === 'specific') return calculateSpecificDistance(def.name, named, () => null, scale);
 	if (def.type === 'point_point' && def.pointNames) {
 		const a = pts.get(def.pointNames[0]);
 		const b = pts.get(def.pointNames[1]);
@@ -263,7 +265,7 @@ export function computeResults(
 	const scale = calibrationScale(landmarks, calibrationMm);
 	const out: CephMeasurementResult[] = [];
 
-	const push = (def: CephAngleDef | CephDistanceDef, unit: 'deg' | 'mm', value: number | null) => {
+	const push = (def: CephAngleDef | CephDistanceDef, unit: CephUnit, value: number | null) => {
 		const norm = normFor(t, def);
 		const known = def.isCustom ? undefined : MEASUREMENT_LABELS[def.name];
 		out.push({
@@ -280,7 +282,7 @@ export function computeResults(
 	};
 
 	for (const def of t.angles) if (def.visible) push(def, 'deg', angleValue(t, def, named, pts));
-	for (const def of t.distances ?? []) if (def.visible) push(def, 'mm', distanceValue(t, def, named, pts, scale));
+	for (const def of t.distances ?? []) if (def.visible) push(def, def.isCustom ? 'mm' : distanceUnit(def.name), distanceValue(t, def, named, pts, scale));
 	for (const f of freehand) {
 		out.push({ key: f.id, label: f.name, group: 'freehand', unit: 'mm', value: freehandMm(f, scale), norm: null, sd: null, status: null, interpretation: '' });
 	}

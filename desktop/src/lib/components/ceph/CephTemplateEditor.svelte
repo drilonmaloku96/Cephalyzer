@@ -5,9 +5,10 @@
 	 * configuration, with placement status and line lengths) and by Settings (a saved
 	 * template). Every change calls `onChange`; the caller saves.
 	 *
-	 * `structureLocked` (the built-in Standard template) leaves only norms and
+	 * `structureLocked` (built-in templates) leaves only norms and
 	 * interpretation texts editable.
 	 */
+	import { distanceUnit } from '$lib/services/ceph/engine';
 	import type { CephAngleDef, CephDistanceDef, CephMeasurementDescription, CephPointDef, CephPointType, CephTemplate } from '$lib/types';
 	import type { XY } from '$lib/services/ceph/geometry';
 	import { distance } from '$lib/services/ceph/geometry';
@@ -354,6 +355,8 @@
 	}
 
 	const missing = $derived(missingBuiltins(template));
+	/** Ratios are listed among the distances. */
+	const unitOf = (m: CephAngleDef | CephDistanceDef, unit: string) => (!m.isCustom && distanceUnit(m.name) === 'percent' ? '%' : unit);
 
 	function measurementDefinition(m: CephAngleDef | CephDistanceDef): string {
 		if (!m.isCustom) return t.builtIn;
@@ -561,12 +564,12 @@
 									<input class="h-6 w-14 rounded border border-border bg-background px-1 font-mono text-[11px]" bind:value={normDraft.value} aria-label={t.norm} use:focusOnMount />
 									±
 									<input class="h-6 w-12 rounded border border-border bg-background px-1 font-mono text-[11px]" bind:value={normDraft.sd} aria-label={t.sd} />
-									{unit}
+									{unitOf(m, unit)}
 									<button type="button" class="rounded px-1 text-primary hover:bg-primary/10" onclick={saveNormEdit}>{i18n.t.actions.save}</button>
 								</span>
 							{:else}
 								<button type="button" class="rounded px-1 font-mono hover:bg-muted hover:text-foreground" title={t.norm} onclick={() => startNormEdit(m)}>
-									{norm ? `${t.norm} ${t.normText.replace('{v}', String(norm.value)).replace('{sd}', String(norm.deviation))} ${unit}` : `${t.norm}: ${t.noNorm}`}
+									{norm ? `${t.norm} ${t.normText.replace('{v}', String(norm.value)).replace('{sd}', String(norm.deviation))} ${unitOf(m, unit)}` : `${t.norm}: ${t.noNorm}`}
 								</button>
 							{/if}
 						</div>

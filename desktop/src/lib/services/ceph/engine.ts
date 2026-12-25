@@ -10,7 +10,8 @@
 // Landmarks are looked up by NAME ('S', 'N', 'OK IS1', …). Renaming one silently
 // breaks every measurement that uses it: IP1 IP2 S N A B Ba Ar T1 T2 Me Pog Gn
 // Go Spa Spp, OK IS1 OK Ap1 UK IS1 UK AP1 LM Cusp OA OB, G' N' Prn Sn Ls Li
-// Infralabiale Pog'.
+// Infralabiale Pog'; for the measurements in EXTRA_MEASUREMENTS also Po Or Co D Pt
+// Xi Pm DC Sp cGn.
 // Keep MEASUREMENT_GEOMETRY in sync with any calculation change.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -21,7 +22,9 @@ interface Point {
   y: number
 }
 
-// Standard cephalometric norms (adult averages, Steiner + Bergen/Hasund school)
+// Fallback norms for a named measurement whose template states none, and the values of the
+// "Former standard" template. The norms analyses are judged by live in the templates
+// (builtin-templates.ts): the Standard template uses the German ones.
 export const defaultStandards: Record<string, { value: number; deviation: number; unit: string }> = {
   // Angular measurements (degrees)
   'SNA': { value: 82, deviation: 2, unit: '°' },
@@ -94,16 +97,6 @@ const vectorAngle = (
   return Math.acos(cos) * (180 / Math.PI)
 }
 
-// Acute angle between two undirected lines in [0, 90].
-const acuteLineAngle = (
-  v1: { x: number; y: number },
-  v2: { x: number; y: number }
-): number | null => {
-  const a = vectorAngle(v1, v2)
-  if (a === null) return null
-  return a > 90 ? 180 - a : a
-}
-
 /**
  * Signed perpendicular distance from a point to the line through linePoint1 →
  * linePoint2, in pixels, BEFORE facing normalisation. Callers that report a
@@ -143,10 +136,10 @@ export const calculateLineLineAngle = (line1: any, line2: any, points: Point[]):
 
 /**
  * All named clinical angles. Angle-fold conventions (documented per case):
- * - Vertex angles (SNA, SNB, SNPg, NSBa, Interinzisal, Nasolabial, H, Mentolabial)
- *   report the inner angle at the vertex, 0–180°.
- * - Line-vs-line angles (ML-NSL, NL-NSL, ML-NL, 1er-NA, 1er-NB) report the acute
- *   angle (0–90°) — valid because the anatomic range never exceeds 90°.
+ * - Vertex angles (SNA, SNB, SNPg, NSBa, Nasolabial, Mentolabial) report the inner
+ *   angle at the vertex, 0–180°.
+ * - Line-vs-line angles (ML-NSL, 1er-NA, H …) are signed and live in
+ *   EXTRA_MEASUREMENTS below, like every measurement added since.
  * - Gn-Go-Ar is the inner gonial angle (anatomic range ~110–150°).
  * - ANB = SNA − SNB (signed; negative = Class III).
  * - G'-Sn-Pog' is the signed Legan-Burstone convexity: 180° minus the inner
@@ -189,86 +182,10 @@ export const calculateCephalometricAngle = (angleName: string, points: Point[]):
         if (gn && go && ar) return round1(innerAngle(gn, go, ar))
         break
       }
-      case 'ML-NSL': {
-        const me = getPoint('Me', points), t2 = getPoint('T2', points), n = getPoint('N', points), s = getPoint('S', points)
-        if (me && t2 && n && s) {
-          const a = acuteLineAngle(
-            { x: me.x - t2.x, y: me.y - t2.y },
-            { x: s.x - n.x, y: s.y - n.y }
-          )
-          if (a !== null) return round1(a)
-        }
-        break
-      }
-      case 'NL-NSL': {
-        const spa = getPoint('Spa', points), spp = getPoint('Spp', points), n = getPoint('N', points), s = getPoint('S', points)
-        if (spa && spp && n && s) {
-          const a = acuteLineAngle(
-            { x: spp.x - spa.x, y: spp.y - spa.y },
-            { x: s.x - n.x, y: s.y - n.y }
-          )
-          if (a !== null) return round1(a)
-        }
-        break
-      }
-      case 'ML-NL': {
-        const me = getPoint('Me', points), t2 = getPoint('T2', points), spa = getPoint('Spa', points), spp = getPoint('Spp', points)
-        if (me && t2 && spa && spp) {
-          const a = acuteLineAngle(
-            { x: me.x - t2.x, y: me.y - t2.y },
-            { x: spp.x - spa.x, y: spp.y - spa.y }
-          )
-          if (a !== null) return round1(a)
-        }
-        break
-      }
-      case 'H-Winkel': {
-        // Holdaway H angle: H line (Ls → Pog') vs soft-tissue facial line (N' → Pog'),
-        // i.e. the inner angle at Pog' between Ls and N'. Norm 7° ± 4°.
-        const ls = getPoint('Ls', points), pogS = getPoint("Pog'", points), nS = getPoint("N'", points)
-        if (ls && pogS && nS) return round1(innerAngle(ls, pogS, nS))
-        break
-      }
       case 'Nasolabialwinkel': {
         // Nasolabial angle: inner angle at Sn between Prn and Ls. Norm 102° ± 8°.
         const prn = getPoint('Prn', points), sn = getPoint('Sn', points), ls = getPoint('Ls', points)
         if (prn && sn && ls) return round1(innerAngle(prn, sn, ls))
-        break
-      }
-      case 'Interinzisalwinkel': {
-        // Angle between the apex→tip long axes of the central incisors.
-        // Vertical opposing incisors → 180°; proclination reduces it (norm 131°).
-        const okIs1 = getPoint('OK IS1', points), okAp1 = getPoint('OK Ap1', points)
-        const ukIs1 = getPoint('UK IS1', points), ukAp1 = getPoint('UK AP1', points)
-        if (okIs1 && okAp1 && ukIs1 && ukAp1) {
-          const a = vectorAngle(
-            { x: okIs1.x - okAp1.x, y: okIs1.y - okAp1.y },
-            { x: ukIs1.x - ukAp1.x, y: ukIs1.y - ukAp1.y }
-          )
-          if (a !== null) return round1(a)
-        }
-        break
-      }
-      case '1er-NA': {
-        const okIs1 = getPoint('OK IS1', points), okAp1 = getPoint('OK Ap1', points), n = getPoint('N', points), a = getPoint('A', points)
-        if (okIs1 && okAp1 && n && a) {
-          const v = acuteLineAngle(
-            { x: okIs1.x - okAp1.x, y: okIs1.y - okAp1.y },
-            { x: a.x - n.x, y: a.y - n.y }
-          )
-          if (v !== null) return round1(v)
-        }
-        break
-      }
-      case '1er-NB': {
-        const ukIs1 = getPoint('UK IS1', points), ukAp1 = getPoint('UK AP1', points), n = getPoint('N', points), b = getPoint('B', points)
-        if (ukIs1 && ukAp1 && n && b) {
-          const v = acuteLineAngle(
-            { x: ukIs1.x - ukAp1.x, y: ukIs1.y - ukAp1.y },
-            { x: b.x - n.x, y: b.y - n.y }
-          )
-          if (v !== null) return round1(v)
-        }
         break
       }
       case "G'-Sn-Pog'": {
@@ -290,6 +207,10 @@ export const calculateCephalometricAngle = (angleName: string, points: Point[]):
         const li = getPoint('Li', points), sulcus = getPoint('Infralabiale', points), pogS = getPoint("Pog'", points)
         if (li && sulcus && pogS) return round1(innerAngle(li, sulcus, pogS))
         break
+      }
+      default: {
+        const extra = EXTRA_MEASUREMENTS[angleName]
+        if (extra?.unit === 'deg') return computeExtra(extra, points, null)
       }
     }
   } catch (error) {
@@ -326,14 +247,7 @@ export const MEASUREMENT_GEOMETRY: Record<string, MeasurementGeometry> = {
   'NS-Ba': { segments: [['S', 'N'], ['S', 'Ba']], vertex: 'S' },
   'NSBa': { segments: [['S', 'N'], ['S', 'Ba']], vertex: 'S' },
   'Gn-Go-Ar': { segments: [['Go', 'Gn'], ['Go', 'Ar']], vertex: 'Go' },
-  'ML-NSL': { segments: [['T2', 'Me'], ['N', 'S']] },
-  'NL-NSL': { segments: [['Spa', 'Spp'], ['N', 'S']] },
-  'ML-NL': { segments: [['T2', 'Me'], ['Spa', 'Spp']] },
-  'H-Winkel': { segments: [["Pog'", 'Ls'], ["Pog'", "N'"]], vertex: "Pog'" },
   'Nasolabialwinkel': { segments: [['Sn', 'Prn'], ['Sn', 'Ls']], vertex: 'Sn' },
-  'Interinzisalwinkel': { segments: [['OK Ap1', 'OK IS1'], ['UK AP1', 'UK IS1']] },
-  '1er-NA': { segments: [['OK Ap1', 'OK IS1'], ['N', 'A']] },
-  '1er-NB': { segments: [['UK AP1', 'UK IS1'], ['N', 'B']] },
   "G'-Sn-Pog'": { segments: [['Sn', "G'"], ['Sn', "Pog'"]], vertex: 'Sn' },
   'Mentolabial Angle': { segments: [['Infralabiale', 'Li'], ['Infralabiale', "Pog'"]], vertex: 'Infralabiale' },
   // OA/OB are the projections of A/B onto the occlusal plane; the A→OA and
@@ -346,6 +260,244 @@ export const MEASUREMENT_GEOMETRY: Record<string, MeasurementGeometry> = {
   '1er-NB (mm)': { segments: [['N', 'B']], perpendicular: { from: 'UK IS1', to: ['N', 'B'] } },
   'Kinngrübchen-NB (mm)': { segments: [['N', 'B']], perpendicular: { from: 'Pog', to: ['N', 'B'] } }
 }
+
+// ── Further named measurements (German ratios and incisor angles, international analyses) ──
+
+interface Vec { x: number; y: number }
+type At = (name: string) => Vec
+
+interface ExtraMeasurement {
+  unit: 'deg' | 'mm' | 'percent'
+  geometry: MeasurementGeometry
+  /** `at` gives points turned to face right (anterior = +x); lengths are in px. */
+  compute: (at: At) => number
+}
+
+const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y })
+const len = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y)
+const DEG = 180 / Math.PI
+
+/** Angle between two directions, 0–180° — directed, so obtuse values stay obtuse (IMPA 95°). */
+const between = (v1: Vec, v2: Vec): number => vectorAngle(v1, v2) ?? NaN
+/** Clockwise turn from `ref` to `v` (−180…180°): positive = `v` points further down than a forward `ref`. */
+const turn = (v: Vec, ref: Vec): number => {
+  const d = (Math.atan2(v.y, v.x) - Math.atan2(ref.y, ref.x)) * DEG
+  return d > 180 ? d - 360 : d <= -180 ? d + 360 : d
+}
+const inner = (a: Vec, v: Vec, b: Vec): number => between(sub(a, v), sub(b, v))
+/** Distance of `p` in front of (+) or behind (−) the line from `top` down to `bottom`. */
+const ahead = (p: Vec, top: Vec, bottom: Vec): number =>
+  ((bottom.y - top.y) * (p.x - top.x) - (bottom.x - top.x) * (p.y - top.y)) / len(top, bottom)
+/** Length of `v` along direction `dir`. */
+const along = (v: Vec, dir: Vec): number => (v.x * dir.x + v.y * dir.y) / Math.hypot(dir.x, dir.y)
+
+const FH: [string, string] = ['Po', 'Or'] // Frankfort horizontal, back → front
+const ML: [string, string] = ['T2', 'Me'] // mandibular plane
+const OCP: [string, string] = ['LM Cusp', 'UK IS1'] // occlusal plane, as for Wits
+const U1: [string, string] = ['OK Ap1', 'OK IS1'] // long axes, apex → edge
+const L1: [string, string] = ['UK AP1', 'UK IS1']
+const dir = (at: At, [a, b]: [string, string]): Vec => sub(at(b), at(a))
+const back = (at: At, [a, b]: [string, string]): Vec => sub(at(a), at(b))
+
+const vertexAngle = (a: string, v: string, b: string): ExtraMeasurement => ({
+  unit: 'deg',
+  geometry: { segments: [[v, a], [v, b]], vertex: v },
+  compute: at => inner(at(a), at(v), at(b)),
+})
+/** Inclination of one plane to another, both back → front; positive = the first falls away downwards in front. */
+const planeAngle = (plane: [string, string], ref: [string, string]): ExtraMeasurement => ({
+  unit: 'deg',
+  geometry: { segments: [plane, ref] },
+  compute: at => turn(dir(at, plane), dir(at, ref)),
+})
+/** Incisor axis to a plane, measured at the back; larger = more proclined. */
+const incisorAngle = (axis: [string, string], plane: [string, string]): ExtraMeasurement => ({
+  unit: 'deg',
+  geometry: { segments: [axis, plane] },
+  compute: at => between(dir(at, axis), back(at, plane)),
+})
+const lineDistance = (p: string, top: string, bottom: string): ExtraMeasurement => ({
+  unit: 'mm',
+  geometry: { segments: [[top, bottom]], perpendicular: { from: p, to: [top, bottom] } },
+  compute: at => ahead(at(p), at(top), at(bottom)),
+})
+/** How far `p` lies in front of `from`, along the Frankfort horizontal. */
+const frankfortDistance = (p: string, from: string): ExtraMeasurement => ({
+  unit: 'mm',
+  geometry: { segments: [FH, [from, p]] },
+  compute: at => along(sub(at(p), at(from)), dir(at, FH)),
+})
+const pointDistance = (a: string, b: string): ExtraMeasurement => ({
+  unit: 'mm',
+  geometry: { segments: [[a, b]] },
+  compute: at => len(at(a), at(b)),
+})
+const ratio = (a: [string, string], b: [string, string]): ExtraMeasurement => ({
+  unit: 'percent',
+  geometry: { segments: [a, b] },
+  compute: at => (100 * len(at(a[0]), at(a[1]))) / len(at(b[0]), at(b[1])),
+})
+
+/** Incisor to the line N → A / N → B; positive = proclined, negative = edge behind the root (retroclined). */
+const incisorTilt = (axis: [string, string], jaw: string, sign: 1 | -1): ExtraMeasurement => ({
+  unit: 'deg',
+  geometry: { segments: [axis, ['N', jaw]] },
+  compute: at => sign * turn(dir(at, axis), sign > 0 ? back(at, ['N', jaw]) : dir(at, ['N', jaw])),
+})
+
+/**
+ * Classic's line-to-line angles (signed here — classic folded them to 0–90°, so a
+ * retroclined incisor read as a proclined one) and the measurements added to its set. Each entry holds its formula and its geometry
+ * together. Never fold these angles to 0–90°: proclined incisors and prognathic chins
+ * exceed 90°.
+ */
+export const EXTRA_MEASUREMENTS: Record<string, ExtraMeasurement> = {
+  'ML-NSL': planeAngle(ML, ['S', 'N']),
+  'NL-NSL': planeAngle(['Spp', 'Spa'], ['S', 'N']),
+  'ML-NL': planeAngle(ML, ['Spp', 'Spa']),
+  '1er-NA': incisorTilt(U1, 'A', -1),
+  '1er-NB': incisorTilt(L1, 'B', 1),
+  // Goes past 180° when both incisors are strongly retroclined
+  'Interinzisalwinkel': {
+    unit: 'deg',
+    geometry: { segments: [U1, L1] },
+    compute: at => (turn(back(at, U1), back(at, L1)) + 360) % 360,
+  },
+  // H line to the soft-tissue facial line N'-Pog'; negative = upper lip behind it
+  'H-Winkel': {
+    unit: 'deg',
+    geometry: { segments: [["Pog'", 'Ls'], ["Pog'", "N'"]], vertex: "Pog'" },
+    compute: at => turn(sub(at("Pog'"), at('Ls')), sub(at("Pog'"), at("N'"))),
+  },
+  // Bergen analysis (Segner/Hasund). H angle to the bony N-B line — not 'H-Winkel', which
+  // uses the soft-tissue facial line. Positive = the lines converge downwards.
+  'H-NB': {
+    unit: 'deg',
+    geometry: { segments: [["Pog'", 'Ls'], ['N', 'B']] },
+    compute: at => turn(sub(at("Pog'"), at('Ls')), sub(at('B'), at('N'))),
+  },
+  // Hasund's Gn is the lowest point of the symphysis, i.e. Me here
+  'Ar-Go-Me': vertexAngle('Ar', 'Go', 'Me'),
+  'N-Sp:Sp-Me (%)': ratio(['N', 'Sp'], ['Sp', 'Me']),
+  'S-Go:N-Me (%)': ratio(['S', 'Go'], ['N', 'Me']),
+  'U1-NL': incisorAngle(U1, ['Spp', 'Spa']),
+  'L1-ML': incisorAngle(L1, ML),
+  'Holdaway (mm)': {
+    unit: 'mm',
+    geometry: { segments: [['N', 'B'], ['B', 'Pog']], perpendicular: { from: 'UK IS1', to: ['N', 'B'] } },
+    compute: at => ahead(at('UK IS1'), at('N'), at('B')) - ahead(at('Pog'), at('N'), at('B')),
+  },
+  'Overjet (mm)': {
+    unit: 'mm',
+    geometry: { segments: [OCP, ['OK IS1', 'UK IS1']] },
+    compute: at => along(sub(at('OK IS1'), at('UK IS1')), dir(at, OCP)),
+  },
+  'Overbite (mm)': {
+    unit: 'mm',
+    geometry: { segments: [OCP], perpendicular: { from: 'OK IS1', to: OCP } },
+    compute: at => {
+      const o = dir(at, OCP)
+      return along(sub(at('OK IS1'), at('UK IS1')), { x: -o.y, y: o.x })
+    },
+  },
+  // Steiner
+  'SND': vertexAngle('S', 'N', 'D'),
+  'OcP-SN': planeAngle(OCP, ['S', 'N']),
+  'GoGn-SN': planeAngle(['Go', 'Gn'], ['S', 'N']),
+  // Downs, Tweed
+  'FH-NPog': {
+    unit: 'deg',
+    geometry: { segments: [FH, ['N', 'Pog']] },
+    compute: at => between(sub(at('Pog'), at('N')), back(at, FH)),
+  },
+  'N-A-Pog': {
+    unit: 'deg',
+    geometry: { segments: [['A', 'N'], ['A', 'Pog']], vertex: 'A' },
+    compute: at => turn(sub(at('Pog'), at('A')), sub(at('A'), at('N'))),
+  },
+  'AB-NPog': {
+    unit: 'deg',
+    geometry: { segments: [['A', 'B'], ['N', 'Pog']] },
+    compute: at => -turn(sub(at('B'), at('A')), sub(at('Pog'), at('N'))),
+  },
+  'FMA': planeAngle(ML, FH),
+  'FMIA': {
+    unit: 'deg',
+    geometry: { segments: [L1, FH] },
+    compute: at => between(dir(at, L1), dir(at, FH)),
+  },
+  'Y-Axis': planeAngle(['S', 'Gn'], FH),
+  'OcP-FH': planeAngle(OCP, FH),
+  // Deviation from the right angle
+  'L1-OcP': { ...incisorAngle(L1, OCP), compute: at => between(dir(at, L1), back(at, OCP)) - 90 },
+  'U1-APog (mm)': lineDistance('OK IS1', 'A', 'Pog'),
+  // McNamara
+  'A-NPerp (mm)': frankfortDistance('A', 'N'),
+  'Pog-NPerp (mm)': frankfortDistance('Pog', 'N'),
+  'Co-A (mm)': pointDistance('Co', 'A'),
+  'Co-Gn (mm)': pointDistance('Co', 'Gn'),
+  'CoGn-CoA (mm)': {
+    unit: 'mm',
+    geometry: { segments: [['Co', 'Gn'], ['Co', 'A']] },
+    compute: at => len(at('Co'), at('Gn')) - len(at('Co'), at('A')),
+  },
+  'Spa-Me (mm)': pointDistance('Spa', 'Me'),
+  'U1-AVert (mm)': frankfortDistance('OK IS1', 'A'),
+  // Ricketts
+  'Facial axis': {
+    unit: 'deg',
+    geometry: { segments: [['Ba', 'N'], ['Pt', 'cGn']] },
+    compute: at => between(sub(at('Ba'), at('N')), sub(at('cGn'), at('Pt'))),
+  },
+  'Convexity (mm)': lineDistance('A', 'N', 'Pog'),
+  'Spa-Xi-Pm': vertexAngle('Spa', 'Xi', 'Pm'),
+  'DC-Xi-Pm': {
+    unit: 'deg',
+    geometry: { segments: [['Xi', 'DC'], ['Xi', 'Pm']], vertex: 'Xi' },
+    compute: at => 180 - inner(at('DC'), at('Xi'), at('Pm')),
+  },
+  'L1-APog (mm)': lineDistance('UK IS1', 'A', 'Pog'),
+  'L1-APog': {
+    unit: 'deg',
+    geometry: { segments: [L1, ['A', 'Pog']] },
+    compute: at => turn(dir(at, L1), sub(at('A'), at('Pog'))),
+  },
+  'U1-FH': incisorAngle(U1, FH),
+  'Li-ELine (mm)': lineDistance('Li', 'Prn', "Pog'"),
+  // Björk-Jarabak
+  'N-S-Ar': vertexAngle('N', 'S', 'Ar'),
+  'S-Ar-Go': vertexAngle('S', 'Ar', 'Go'),
+  'Björk sum': {
+    unit: 'deg',
+    geometry: { segments: [['N', 'S'], ['S', 'Ar'], ['Ar', 'Go'], ['Go', 'Me']] },
+    compute: at => inner(at('N'), at('S'), at('Ar')) + inner(at('S'), at('Ar'), at('Go')) + inner(at('Ar'), at('Go'), at('Me')),
+  },
+  'Ar-Go-N': vertexAngle('Ar', 'Go', 'N'),
+  'N-Go-Me': vertexAngle('N', 'Go', 'Me'),
+}
+
+/** Every landmark name a measurement's formula reads. */
+const geometryPoints = (g: MeasurementGeometry): string[] => [
+  ...g.segments.flat(),
+  ...(g.perpendicular ? [g.perpendicular.from, ...g.perpendicular.to] : []),
+]
+
+function computeExtra(m: ExtraMeasurement, points: Point[], pxPerMm: number | null): number | null {
+  if (geometryPoints(m.geometry).some(n => !getPoint(n, points))) return null
+  const facing = getFacingSign(points)
+  const v = m.compute(name => {
+    const p = getPoint(name, points)!
+    return { x: facing * p.x, y: p.y }
+  })
+  if (!Number.isFinite(v)) return null
+  return round1(pxPerMm ? v / pxPerMm : v)
+}
+
+/** Unit of a named measurement kept among a template's distances (ratios are %). */
+export const distanceUnit = (name: string): 'mm' | 'percent' =>
+  EXTRA_MEASUREMENTS[name]?.unit === 'percent' ? 'percent' : 'mm'
+
+for (const [name, m] of Object.entries(EXTRA_MEASUREMENTS)) MEASUREMENT_GEOMETRY[name] = m.geometry
 
 // ── Linear measurements ──────────────────────────────────────────────────────
 
@@ -362,7 +514,11 @@ export const calculateSpecificDistance = (
   referenceScale?: any
 ): number | null => {
   try {
+    const extra = EXTRA_MEASUREMENTS[measurementName]
+    // Ratios need no calibration
+    if (extra?.unit === 'percent') return computeExtra(extra, points, null)
     if (!referenceScale || !referenceScale.scaleFactor) return null
+    if (extra?.unit === 'mm') return computeExtra(extra, points, referenceScale.scaleFactor)
     const toMm = (px: number) => px / referenceScale.scaleFactor
     const facing = getFacingSign(points)
 

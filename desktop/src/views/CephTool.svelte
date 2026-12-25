@@ -5,6 +5,7 @@
 	 * computer (lib/standalone/store.ts). Same layout, interaction and keys; port changes made
 	 * there by hand. Dark stage + floating Landmarks panel + static Measurements sidebar.
 	 */
+	import { unitSuffix } from '$lib/services/ceph/units';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { CephAnalysisChartData, CephMeasurementDescription, CephTemplate } from '$lib/types';
@@ -171,7 +172,7 @@
 		for (const key of shownKeys) {
 			const r = results.find((x) => x.key === key);
 			const geometry = r && r.value !== null ? highlightGeometry(data.definition, key, data.landmarks) : null;
-			if (r && geometry) out.push({ key, color: colorOf(key), label: `${r.label} ${Math.round(r.value! * 10) / 10}${r.unit === 'deg' ? '°' : ' mm'}`, geometry });
+			if (r && geometry) out.push({ key, color: colorOf(key), label: `${r.label} ${Math.round(r.value! * 10) / 10}${unitSuffix(r.unit)}`, geometry });
 		}
 		return out;
 	});

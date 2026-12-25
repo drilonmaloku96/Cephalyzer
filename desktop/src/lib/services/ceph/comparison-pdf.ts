@@ -4,6 +4,7 @@
  * colour legend, the side-by-side measurement table (grouped like the ceph report; header
  * repeated on new pages) and the status summary. All text goes through pdfText().
  */
+import { unitSuffix } from '$lib/services/ceph/units';
 import { jsPDF } from 'jspdf';
 import type { CephMeasurementGroup, CephMeasurementStatus } from '$lib/types';
 import { pdfText } from '$lib/services/pdf-text';
@@ -31,7 +32,7 @@ export const IMAGE_H = 95;
 
 const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
-const unit = (r: ComparisonRow) => (r.unit === 'deg' ? '°' : ' mm');
+const unit = (r: ComparisonRow) => unitSuffix(r.unit);
 const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
 
 function statusColor(doc: jsPDF, s: CephMeasurementStatus | null) {

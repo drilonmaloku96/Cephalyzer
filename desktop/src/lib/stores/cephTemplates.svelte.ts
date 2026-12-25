@@ -1,10 +1,10 @@
 import { getSetting, setSetting } from '$lib/services/db';
 import type { CephMeasurementDescription, CephTemplate } from '$lib/types';
-import { STANDARD_TEMPLATE, STANDARD_TEMPLATE_ID } from '$lib/services/ceph/standard-template';
+import { BUILTIN_TEMPLATES, STANDARD_TEMPLATE_ID, builtinTemplate } from '$lib/services/ceph/builtin-templates';
 import { cloneTemplate, newTemplateId, sanitizeTemplate as sanitize } from '$lib/services/ceph/templates';
 
 /**
- * Cephalometric templates: the built-in Standard template (in code) plus user
+ * Cephalometric templates: the built-in ones (builtin-templates.ts) plus user
  * templates in the `ceph_templates` setting (JSON array, Cephalyzer's Template shape)
  * and the default in `ceph_default_template`. Loaded on demand by the ceph route.
  *
@@ -17,16 +17,24 @@ import { cloneTemplate, newTemplateId, sanitizeTemplate as sanitize } from '$lib
  *
  * Norms and interpretation texts can be edited from the ceph tool's measurements
  * sidebar (as in classic); everything else in the template editor (ceph tool and
- * Settings → Clinical → Cephalometric templates). The built-in Standard template's
+ * Settings → Clinical → Cephalometric templates). A built-in template's
  * structure is fixed — it is customised by duplicating it; its norm and text edits are
- * kept as overrides ("Settings modified" → Reset to default).
+ * kept as overrides ("Settings modified" → Reset to default): the Standard's in the two
+ * keys it always had, the others' in `ceph_builtin_overrides`, by template id.
  */
 
 const TEMPLATES_KEY = 'ceph_templates';
 const DEFAULT_KEY = 'ceph_default_template';
 const OVERRIDES_KEY = 'ceph_description_overrides';
-/** Norm edits made on the built-in Standard template (classic: click a norm to edit). */
+/** Norm edits made on the Standard template (classic: click a norm to edit). */
 const NORM_OVERRIDES_KEY = 'ceph_norm_overrides';
+const BUILTIN_OVERRIDES_KEY = 'ceph_builtin_overrides';
+
+interface Overrides {
+	norms: Record<string, { value: number; deviation: number }>;
+	texts: Record<string, CephMeasurementDescription>;
+}
+const isEmpty = (o: Overrides | undefined) => !o || (!Object.keys(o.norms).length && !Object.keys(o.texts).length);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -52,20 +60,48 @@ function readLocal(key: string): string | null {
 function createCephTemplatesStore() {
 	let _user = $state<CephTemplate[]>([]);
 	let _defaultId = $state<string>(STANDARD_TEMPLATE_ID);
-	let _overrides = $state<Record<string, CephMeasurementDescription>>({});
-	let _normOverrides = $state<Record<string, { value: number; deviation: number }>>({});
+	/** Norm and text edits on built-in templates, by template id. */
+	let _overrides = $state<Record<string, Overrides>>({});
 	let _loaded = $state(false);
 
-	/** The built-in template with the user's norm and interpretation-text edits applied. */
-	const standard = $derived<CephTemplate>(
-		Object.keys(_overrides).length || Object.keys(_normOverrides).length
-			? {
-					...STANDARD_TEMPLATE,
-					analysisStandards: { ...STANDARD_TEMPLATE.analysisStandards, ..._normOverrides },
-					measurementDescriptions: { ...STANDARD_TEMPLATE.measurementDescriptions, ..._overrides },
-				}
-			: STANDARD_TEMPLATE,
+	/** The built-in templates with the user's norm and interpretation-text edits applied. */
+	const builtins = $derived<CephTemplate[]>(
+		BUILTIN_TEMPLATES.map((t) => {
+			const o = _overrides[t.id];
+			return isEmpty(o)
+				? t
+				: {
+						...t,
+						analysisStandards: { ...t.analysisStandards, ...o.norms },
+						measurementDescriptions: { ...t.measurementDescriptions, ...o.texts },
+					};
+		}),
 	);
+
+	function overridesOf(id: string): Overrides {
+		_overrides[id] ??= { norms: {}, texts: {} };
+		return _overrides[id];
+	}
+
+	async function saveOverrides(id: string) {
+		if (id === STANDARD_TEMPLATE_ID) {
+			const o = overridesOf(id);
+			await setSetting(NORM_OVERRIDES_KEY, JSON.stringify(o.norms));
+			await setSetting(OVERRIDES_KEY, JSON.stringify(o.texts));
+			return;
+		}
+		const others = Object.entries(_overrides).filter(([k, o]) => k !== STANDARD_TEMPLATE_ID && !isEmpty(o));
+		await setSetting(BUILTIN_OVERRIDES_KEY, JSON.stringify(Object.fromEntries(others)));
+	}
+
+	async function readObject(key: string): Promise<Obj> {
+		try {
+			const v = JSON.parse((await getSetting(key)) ?? '{}');
+			return isObj(v) ? v : {};
+		} catch {
+			return {};
+		}
+	}
 
 	async function saveUser() {
 		await setSetting(TEMPLATES_KEY, JSON.stringify(_user));
@@ -74,7 +110,7 @@ function createCephTemplatesStore() {
 	async function migrateFromClassic(): Promise<void> {
 		const user = parseArray(readLocal('cephalometric-templates'))
 			.map(sanitize)
-			.filter((t): t is CephTemplate => !!t && t.id !== STANDARD_TEMPLATE_ID);
+			.filter((t): t is CephTemplate => !!t && !builtinTemplate(t.id));
 		const lastUsed = readLocal('lastUsedTemplateId');
 		let overrides: Record<string, CephMeasurementDescription> = {};
 		try {
@@ -89,9 +125,9 @@ function createCephTemplatesStore() {
 	}
 
 	return {
-		/** Built-in Standard first, then user templates. */
+		/** Built-in templates (Standard first), then user templates. */
 		get list(): CephTemplate[] {
-			return [standard, ..._user];
+			return [...builtins, ..._user];
 		},
 		get defaultId() {
 			return _defaultId;
@@ -100,7 +136,7 @@ function createCephTemplatesStore() {
 			return this.list.find((t) => t.id === id) ?? null;
 		},
 		get default(): CephTemplate {
-			return this.byId(_defaultId) ?? standard;
+			return this.byId(_defaultId) ?? builtins[0];
 		},
 
 		async load() {
@@ -111,19 +147,21 @@ function createCephTemplatesStore() {
 					.map(sanitize)
 					.filter((t): t is CephTemplate => !!t);
 				const d = await getSetting(DEFAULT_KEY);
-				_defaultId = d && (d === STANDARD_TEMPLATE_ID || _user.some((t) => t.id === d)) ? d : STANDARD_TEMPLATE_ID;
-				try {
-					const o = JSON.parse((await getSetting(OVERRIDES_KEY)) ?? '{}');
-					_overrides = isObj(o) ? (o as Record<string, CephMeasurementDescription>) : {};
-				} catch {
-					_overrides = {};
+				_defaultId = d && (builtinTemplate(d) || _user.some((t) => t.id === d)) ? d : STANDARD_TEMPLATE_ID;
+				const overrides: Record<string, Overrides> = {
+					[STANDARD_TEMPLATE_ID]: {
+						norms: (await readObject(NORM_OVERRIDES_KEY)) as Overrides['norms'],
+						texts: (await readObject(OVERRIDES_KEY)) as Overrides['texts'],
+					},
+				};
+				for (const [id, o] of Object.entries(await readObject(BUILTIN_OVERRIDES_KEY))) {
+					if (id === STANDARD_TEMPLATE_ID || !isObj(o)) continue;
+					overrides[id] = {
+						norms: (isObj(o.norms) ? o.norms : {}) as Overrides['norms'],
+						texts: (isObj(o.texts) ? o.texts : {}) as Overrides['texts'],
+					};
 				}
-				try {
-					const n = JSON.parse((await getSetting(NORM_OVERRIDES_KEY)) ?? '{}');
-					_normOverrides = isObj(n) ? (n as Record<string, { value: number; deviation: number }>) : {};
-				} catch {
-					_normOverrides = {};
-				}
+				_overrides = overrides;
 			} catch (e) {
 				console.error('Ceph templates load failed:', e);
 			}
@@ -132,13 +170,13 @@ function createCephTemplatesStore() {
 
 		/**
 		 * Norm edited from the measurements sidebar (classic: click a norm to edit). Saved
-		 * into the template so later analyses use it — the Standard template keeps edits
+		 * into the template so later analyses use it — built-in templates keep edits
 		 * as overrides. Analyses that already exist keep their own frozen copy.
 		 */
 		async setNorm(templateId: string, name: string, norm: { value: number; deviation: number }) {
-			if (templateId === STANDARD_TEMPLATE_ID) {
-				_normOverrides[name] = norm;
-				await setSetting(NORM_OVERRIDES_KEY, JSON.stringify(_normOverrides));
+			if (this.isBuiltIn(templateId)) {
+				overridesOf(templateId).norms[name] = norm;
+				await saveOverrides(templateId);
 				return;
 			}
 			const t = _user.find((x) => x.id === templateId);
@@ -149,9 +187,9 @@ function createCephTemplatesStore() {
 
 		/** Interpretation texts edited from the measurements sidebar (classic: Edit Description). */
 		async setDescription(templateId: string, name: string, desc: CephMeasurementDescription) {
-			if (templateId === STANDARD_TEMPLATE_ID) {
-				_overrides[name] = desc;
-				await setSetting(OVERRIDES_KEY, JSON.stringify(_overrides));
+			if (this.isBuiltIn(templateId)) {
+				overridesOf(templateId).texts[name] = desc;
+				await saveOverrides(templateId);
 				return;
 			}
 			const t = _user.find((x) => x.id === templateId);
@@ -161,17 +199,18 @@ function createCephTemplatesStore() {
 		},
 
 		isBuiltIn(id: string): boolean {
-			return id === STANDARD_TEMPLATE_ID;
+			return !!builtinTemplate(id);
 		},
 
-		/** The Standard template's norms or texts were edited (classic's "Settings modified"). */
-		get standardModified(): boolean {
-			return Object.keys(_overrides).length > 0 || Object.keys(_normOverrides).length > 0;
+		/** A built-in template's norms or texts were edited (classic's "Settings modified"). */
+		isModified(id: string): boolean {
+			return this.isBuiltIn(id) && !isEmpty(_overrides[id]);
 		},
 
 		/** Saves a new user template (a copy of `t` with a fresh id unless it has an unused one). */
 		async create(t: CephTemplate): Promise<CephTemplate> {
 			const copy = cloneTemplate(t);
+			copy.basedOn = builtinTemplate(copy.basedOn)?.id ?? builtinTemplate(t.id)?.id;
 			if (!copy.id || this.byId(copy.id)) copy.id = newTemplateId();
 			copy.createdAt = copy.createdAt ?? new Date().toISOString();
 			_user.push(copy);
@@ -179,7 +218,7 @@ function createCephTemplatesStore() {
 			return _user[_user.length - 1];
 		},
 
-		/** Replaces a user template's content (the Standard template is not stored). */
+		/** Replaces a user template's content (built-in templates are not stored). */
 		async update(t: CephTemplate) {
 			const i = _user.findIndex((x) => x.id === t.id);
 			if (i < 0) return;
@@ -190,11 +229,11 @@ function createCephTemplatesStore() {
 		async duplicate(id: string, name: string): Promise<CephTemplate | null> {
 			const src = this.byId(id);
 			if (!src) return null;
-			return this.create({ ...cloneTemplate(src), id: newTemplateId(), name, createdAt: new Date().toISOString() });
+			return this.create({ ...cloneTemplate(src), basedOn: src.basedOn ?? src.id, id: newTemplateId(), name, createdAt: new Date().toISOString() });
 		},
 
 		async remove(id: string) {
-			if (id === STANDARD_TEMPLATE_ID) return;
+			if (this.isBuiltIn(id)) return;
 			_user = _user.filter((t) => t.id !== id);
 			await saveUser();
 			if (_defaultId === id) {
@@ -204,31 +243,28 @@ function createCephTemplatesStore() {
 		},
 
 		/**
-		 * Saves norm / text edits made to (a copy of) the Standard template in the editor:
+		 * Saves norm / text edits made to (a copy of) a built-in template in the editor:
 		 * whatever differs from the built-in values is kept as an override.
 		 */
-		async saveStandardEdits(t: CephTemplate) {
-			const norms: Record<string, { value: number; deviation: number }> = {};
+		async saveBuiltInEdits(t: CephTemplate) {
+			const base = builtinTemplate(t.id);
+			if (!base) return;
+			const o: Overrides = { norms: {}, texts: {} };
 			for (const [k, v] of Object.entries(t.analysisStandards ?? {})) {
-				const base = STANDARD_TEMPLATE.analysisStandards?.[k];
-				if (!base || base.value !== v.value || base.deviation !== v.deviation) norms[k] = { value: v.value, deviation: v.deviation };
+				const b = base.analysisStandards?.[k];
+				if (!b || b.value !== v.value || b.deviation !== v.deviation) o.norms[k] = { value: v.value, deviation: v.deviation };
 			}
-			const descs: Record<string, CephMeasurementDescription> = {};
 			for (const [k, v] of Object.entries(t.measurementDescriptions ?? {})) {
-				if (JSON.stringify(v) !== JSON.stringify(STANDARD_TEMPLATE.measurementDescriptions?.[k] ?? {})) descs[k] = { ...v };
+				if (JSON.stringify(v) !== JSON.stringify(base.measurementDescriptions?.[k] ?? {})) o.texts[k] = { ...v };
 			}
-			_normOverrides = norms;
-			_overrides = descs;
-			await setSetting(NORM_OVERRIDES_KEY, JSON.stringify(norms));
-			await setSetting(OVERRIDES_KEY, JSON.stringify(descs));
+			_overrides[t.id] = o;
+			await saveOverrides(t.id);
 		},
 
-		/** Classic's "Reset to default": drops the norm and text edits made on the Standard template. */
-		async resetStandard() {
-			_overrides = {};
-			_normOverrides = {};
-			await setSetting(OVERRIDES_KEY, '{}');
-			await setSetting(NORM_OVERRIDES_KEY, '{}');
+		/** Classic's "Reset to default": drops the norm and text edits made on a built-in template. */
+		async resetBuiltIn(id: string) {
+			_overrides[id] = { norms: {}, texts: {} };
+			await saveOverrides(id);
 		},
 
 		/** Remembers the template picked last as the default for new analyses. */

@@ -10,7 +10,8 @@
  * and save afterwards.
  */
 import type { CephAngleDef, CephDistanceDef, CephLineDef, CephMeasurementDescription, CephPointDef, CephTemplate } from '$lib/types';
-import { CALIBRATION_POINTS, STANDARD_TEMPLATE, STANDARD_TEMPLATE_ID } from './standard-template';
+import { CALIBRATION_POINTS } from './standard-template';
+import { CATALOG, STANDARD_TEMPLATE, baseTemplate, builtinTemplate } from './builtin-templates';
 import { constructionInputs, constructionOf, normFor, normalizeTemplate, toIntersection } from './analysis';
 import { MEASUREMENT_GEOMETRY } from './engine';
 import { readCephFile } from './ceph-file';
@@ -23,6 +24,7 @@ export const PROTECTED_LANDMARK_NAMES = new Set([
 	'IP1', 'IP2', 'S', 'N', 'A', 'B', 'Ba', 'Ar', 'T1', 'T2',
 	'Me', 'Pog', 'Gn', 'Go', 'Spa', 'Spp',
 	'OK IS1', 'OK Ap1', 'UK IS1', 'UK AP1', 'LM Cusp', 'OA', 'OB',
+	'Po', 'Or', 'Co', 'D', 'Pt', 'Xi', 'Pm', 'DC', 'Sp', 'cGn',
 	"G'", "N'", 'Prn', 'Sn', 'Ls', 'Li', 'Infralabiale', "Pog'",
 ]);
 
@@ -103,12 +105,13 @@ export function sanitizeTemplate(raw: unknown): CephTemplate | null {
 		points,
 		lines,
 		angles: (Array.isArray(raw.angles) ? raw.angles : []) as CephTemplate['angles'],
-		// Classic v1 templates without distances fall back to the standard ones (as classic did)
-		distances: (Array.isArray(raw.distances) && raw.distances.length ? raw.distances : STANDARD_TEMPLATE.distances) as CephTemplate['distances'],
+		// Classic v1 templates without distances fall back to its standard ones (as classic did)
+		distances: (Array.isArray(raw.distances) && (raw.distances.length || raw.version === 2) ? raw.distances : builtinTemplate('former-standard')!.distances) as CephTemplate['distances'],
 		...(isObj(raw.analysisStandards) ? { analysisStandards: raw.analysisStandards as CephTemplate['analysisStandards'] } : {}),
 		...(isObj(raw.measurementDescriptions)
 			? { measurementDescriptions: raw.measurementDescriptions as CephTemplate['measurementDescriptions'] }
 			: {}),
+		...(typeof raw.basedOn === 'string' ? { basedOn: raw.basedOn } : {}),
 		createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
 	});
 }
@@ -139,7 +142,7 @@ export function importTemplateJson(json: string, fallbackName: string): CephTemp
 		}
 	}
 	if (!t) return null;
-	if (t.id === STANDARD_TEMPLATE_ID) t.id = newTemplateId();
+	if (builtinTemplate(t.id)) t.id = newTemplateId();
 	t.createdAt = new Date().toISOString();
 	return t;
 }
@@ -370,7 +373,7 @@ export function setNorm(t: CephTemplate, name: string, norm: { value: number; de
 }
 
 /**
- * Adds a built-in (engine) measurement of the Standard template together with everything
+ * Adds a built-in (engine) measurement of any built-in template together with everything
  * it needs, so it can be measured right away in a template started from scratch: its
  * landmarks, calculated points with their inputs (Go ← T1, Ar, T2, Me; OA / OB ← A / B +
  * occlusal plane) and the Standard lines along its construction, plus its norm and
@@ -378,7 +381,7 @@ export function setNorm(t: CephTemplate, name: string, norm: { value: number; de
  * Returns what was added besides the measurement, or null when there is nothing to add.
  */
 export function addBuiltinMeasurement(t: CephTemplate, name: string): { points: string[]; lines: string[] } | null {
-	const std = STANDARD_TEMPLATE;
+	const std = CATALOG;
 	const angle = std.angles.find((a) => a.name === name && !a.isCustom);
 	const dist = (std.distances ?? []).find((d) => d.name === name && !d.isCustom);
 	if (!angle && !dist) return null;
@@ -446,28 +449,35 @@ export function addBuiltinMeasurement(t: CephTemplate, name: string): { points: 
 	return { points: addedPoints, lines: addedLines };
 }
 
-/** Built-in (engine) measurements of the Standard template that `t` doesn't have — for re-adding them. */
+/** Built-in (engine) measurements of all built-in templates that `t` doesn't have — for re-adding them. */
 export function missingBuiltins(t: CephTemplate): { angles: CephAngleDef[]; distances: CephDistanceDef[] } {
 	const have = new Set([...t.angles, ...(t.distances ?? [])].map((m) => m.name));
 	return {
-		angles: STANDARD_TEMPLATE.angles.filter((a) => !a.isCustom && !have.has(a.name)),
-		distances: (STANDARD_TEMPLATE.distances ?? []).filter((d) => !d.isCustom && !have.has(d.name)),
+		angles: CATALOG.angles.filter((a) => !a.isCustom && !have.has(a.name)),
+		distances: (CATALOG.distances ?? []).filter((d) => !d.isCustom && !have.has(d.name)),
 	};
 }
 
 // ── Built-in defaults ("Settings modified" / Reset to default) ──────────────
 
-const standardDef = (name: string) => [...STANDARD_TEMPLATE.angles, ...(STANDARD_TEMPLATE.distances ?? [])].find((m) => m.name === name);
+/** The built-in norm and texts of a measurement: from the template `t` is based on, else from the catalogue. */
+function builtinDefaults(t: CephTemplate, name: string) {
+	const find = (x: CephTemplate) => [...x.angles, ...(x.distances ?? [])].find((m) => m.name === name && !m.isCustom);
+	const base = baseTemplate(t);
+	const src = find(base) ? base : CATALOG;
+	const def = find(src);
+	return def ? { norm: normFor(src, def), desc: cleanDesc(src.measurementDescriptions?.[name]) } : null;
+}
 
-/** Measurements whose norm or interpretation texts differ from the built-in Standard defaults. */
+/** Measurements whose norm or interpretation texts differ from the built-in defaults. */
 export function modifiedDefaults(t: CephTemplate): string[] {
 	const out: string[] = [];
 	for (const m of [...t.angles, ...(t.distances ?? [])]) {
-		const std = standardDef(m.name);
+		const std = m.isCustom ? null : builtinDefaults(t, m.name);
 		if (!std) continue;
-		const normDiffers = JSON.stringify(normFor(t, m)) !== JSON.stringify(normFor(STANDARD_TEMPLATE, std));
-		const textDiffers =
-			JSON.stringify(cleanDesc(t.measurementDescriptions?.[m.name])) !== JSON.stringify(cleanDesc(STANDARD_TEMPLATE.measurementDescriptions?.[m.name]));
+		const n = normFor(t, m);
+		const normDiffers = n?.value !== std.norm?.value || n?.deviation !== std.norm?.deviation;
+		const textDiffers = JSON.stringify(cleanDesc(t.measurementDescriptions?.[m.name])) !== JSON.stringify(std.desc);
 		if (normDiffers || textDiffers) out.push(m.name);
 	}
 	return out;
@@ -476,11 +486,9 @@ export function modifiedDefaults(t: CephTemplate): string[] {
 /** Classic's "Reset to default": built-in norms and interpretation texts for the built-in measurements. */
 export function resetToDefaults(t: CephTemplate): void {
 	for (const name of modifiedDefaults(t)) {
-		const std = standardDef(name)!;
-		const norm = normFor(STANDARD_TEMPLATE, std);
-		if (norm) setNorm(t, name, { ...norm });
+		const std = builtinDefaults(t, name)!;
+		if (std.norm) setNorm(t, name, { ...std.norm });
 		else if (t.analysisStandards) delete t.analysisStandards[name];
-		const desc = STANDARD_TEMPLATE.measurementDescriptions?.[name];
-		t.measurementDescriptions = { ...(t.measurementDescriptions ?? {}), [name]: desc ? { ...desc } : {} };
+		t.measurementDescriptions = { ...(t.measurementDescriptions ?? {}), [name]: { ...std.desc } };
 	}
 }

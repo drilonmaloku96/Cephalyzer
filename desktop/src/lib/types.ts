@@ -71,6 +71,8 @@ export interface CephTemplate {
 	distances?: CephDistanceDef[];
 	analysisStandards?: Record<string, { value: number; deviation: number }>;
 	measurementDescriptions?: Record<string, CephMeasurementDescription>;
+	/** Built-in template this one was copied from — "Reset to default" returns to its norms. */
+	basedOn?: string;
 	createdAt?: string;
 }
 
@@ -92,13 +94,15 @@ export interface CephFreehandDistance {
 }
 
 export type CephMeasurementGroup = 'skeletal' | 'dental' | 'soft_tissue' | 'custom' | 'freehand';
+/** 'percent' = a ratio of two distances; it needs no calibration. */
+export type CephUnit = 'deg' | 'mm' | 'percent';
 export type CephMeasurementStatus = 'normal' | 'warning' | 'alert';
 
 export interface CephMeasurementResult {
 	key: string; // engine/template name, e.g. 'SNA', 'Interinzisalwinkel'
 	label: string; // English display label
 	group: CephMeasurementGroup;
-	unit: 'deg' | 'mm';
+	unit: CephUnit;
 	value: number | null; // null = landmarks missing (or no calibration for mm)
 	norm: number | null;
 	sd: number | null;

@@ -1,7 +1,7 @@
 {
   "name": "cephalyzer",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Standalone cephalometric analysis",
   "author": "Drilon",
   "type": "module",

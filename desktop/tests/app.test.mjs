@@ -80,6 +80,27 @@ try {
 		fs.rmSync(f('Anna_Müller_cephalometric-analysis.ceph'));
 	});
 
+	await step('built-in templates: German norms by default, landmarks kept when switching', async () => {
+		const names = (j) => [...j.dentvault.definition.angles, ...j.dentvault.definition.distances].map((x) => x.name);
+		assert.equal(read('anna_2024.ceph').dentvault.definition.analysisStandards['H-NB'].value, 9.2);
+		const picker = page.getByLabel('Template', { exact: true });
+		assert.equal(await picker.inputValue(), 'standard-cephalometric');
+		const ids = await picker.locator('option').evaluateAll((o) => o.map((x) => x.value));
+		assert.equal(ids.length, 10);
+		const before = placed('anna_2024.ceph');
+		for (const id of ids.slice(1)) {
+			await picker.selectOption(id);
+			await wait(`${id} saved`, () => read('anna_2024.ceph').dentvault.templateId === id);
+			assert.equal(placed('anna_2024.ceph'), before);
+		}
+		const j = read('anna_2024.ceph');
+		assert(names(j).includes('S-Go:N-Me (%)'));
+		assert.equal(j.measurements.linear.find((x) => x.name === 'S-Go:N-Me (%)').unit, '%');
+		await snap(page, 'jarabak');
+		await picker.selectOption(ids[0]);
+		await wait('back to Standard', () => read('anna_2024.ceph').dentvault.templateId === ids[0]);
+	});
+
 	await step('template editor and Settings over the tool, state kept', async () => {
 		await page.getByRole('button', { name: 'Template editor' }).click();
 		await page.getByText('Saved templates').waitFor();

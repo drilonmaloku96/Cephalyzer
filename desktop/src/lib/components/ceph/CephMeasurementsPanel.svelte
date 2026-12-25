@@ -7,6 +7,7 @@
 	 * norm to edit it, hover for "edit interpretation texts" / "hide". Hidden measurements
 	 * can be shown again. Freehand distances: rename, show/hide, delete.
 	 */
+	import { unitSuffix } from '$lib/services/ceph/units';
 	import type { CephLandmark, CephMeasurementGroup, CephMeasurementResult, CephTemplate } from '$lib/types';
 	import { missingLandmarkLabels } from '$lib/services/ceph/analysis';
 	import { MEASUREMENT_LABELS } from '$lib/services/ceph/standard-template';
@@ -94,7 +95,7 @@
 	}
 
 	const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
-	const unit = (r: CephMeasurementResult) => (r.unit === 'deg' ? '°' : ' mm');
+	const unit = (r: CephMeasurementResult) => unitSuffix(r.unit);
 
 	function needsText(r: CephMeasurementResult): string {
 		const missing = missingLandmarkLabels(definition, r.key, landmarks);

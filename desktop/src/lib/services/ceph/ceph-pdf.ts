@@ -4,6 +4,7 @@
  * measured distances, clinical notes, optional Harmony Box page, page numbers.
  * All text goes through pdfText() (jsPDF's standard fonts are WinAnsi only).
  */
+import { unitSuffix } from '$lib/services/ceph/units';
 import { jsPDF } from 'jspdf';
 import type { CephFreehandDistance, CephMeasurementGroup, CephMeasurementResult, CephTemplate } from '$lib/types';
 import { pdfText } from '$lib/services/pdf-text';
@@ -244,7 +245,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
-const unitOf = (r: CephMeasurementResult) => (r.unit === 'deg' ? '°' : ' mm');
+const unitOf = (r: CephMeasurementResult) => unitSuffix(r.unit);
 
 /** Returns the PDF as base64 without a data: prefix. */
 export function generateCephPdf(input: CephPdfInput): string {
@@ -450,7 +451,7 @@ export function generateCephPdf(input: CephPdfInput): string {
 							? { text: '—', rgb: [150, 150, 150] }
 							: { text: `${fmt(r.value)}${unitOf(r)}`, bold: true, rgb: statusRgb(r) },
 						{ text: diff === null ? '' : `${diff > 0 ? '+' : ''}${fmt(diff)}`, rgb: diff === null ? undefined : statusRgb(r) },
-						{ text: interpLines.length > 1 ? interpLines : interpLines[0], rgb: r.value === null ? [150, 150, 150] : [60, 60, 60], italic: r.value === null },
+						{ text: interpLines, rgb: r.value === null ? [150, 150, 150] : [60, 60, 60], italic: r.value === null },
 					],
 					i % 2 === 1,
 				);
