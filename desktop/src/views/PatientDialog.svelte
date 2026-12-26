@@ -21,7 +21,7 @@
 		onCancel?: () => void;
 	} = $props();
 
-	const t = i18n.t.patient;
+	const t = $derived(i18n.t.patient);
 	let nameValue = $state('');
 	let dateValue = $state('');
 	let saved = false;

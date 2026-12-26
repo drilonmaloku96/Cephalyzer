@@ -13,6 +13,7 @@
 	import { dirOf, exists, fileName as nameOf, joinPath, showPdf } from '$lib/services/files';
 	import { formatDate } from '$lib/utils';
 	import { i18n } from '$lib/i18n';
+	import { measurementText, num, shownResults, tr } from '$lib/i18n/clinical';
 	import {
 		allPoints,
 		calibrationScale,
@@ -165,7 +166,7 @@
 		new Set(data ? data.definition.points.filter((p) => p.type === 'intersection' && points.has(p.name)).map((p) => p.name) : []),
 	);
 	const scale = $derived(data ? calibrationScale(data.landmarks, data.calibrationMm) : null);
-	const results = $derived(data ? computeResults(data.definition, data.landmarks, data.calibrationMm, data.freehand) : []);
+	const results = $derived(data ? shownResults(computeResults(data.definition, data.landmarks, data.calibrationMm, data.freehand)) : []);
 	const colorOf = (key: string) => SHOWN_COLORS[Math.max(0, shownKeys.indexOf(key)) % SHOWN_COLORS.length];
 	const shown = $derived.by<ShownMeasurement[]>(() => {
 		if (!data) return [];
@@ -173,7 +174,7 @@
 		for (const key of shownKeys) {
 			const r = results.find((x) => x.key === key);
 			const geometry = r && r.value !== null ? highlightGeometry(data.definition, key, data.landmarks) : null;
-			if (r && geometry) out.push({ key, color: colorOf(key), label: `${r.label} ${Math.round(r.value! * 10) / 10}${unitSuffix(r.unit)}`, geometry });
+			if (r && geometry) out.push({ key, color: colorOf(key), label: `${r.label} ${num(Math.round(r.value! * 10) / 10)}${unitSuffix(r.unit)}`, geometry });
 		}
 		return out;
 	});
@@ -197,7 +198,7 @@
 			if (!a.visible || !a.isCustom || a.type !== 'three_point' || !a.pointNames) continue;
 			const [p1, v, p3] = a.pointNames.map((n) => points.get(n));
 			const value = results.find((r) => r.key === a.name)?.value;
-			if (p1 && v && p3 && value != null) out.push({ vertex: v, p1, p3, text: `${value}°` });
+			if (p1 && v && p3 && value != null) out.push({ vertex: v, p1, p3, text: `${num(value)}°` });
 		}
 		return out;
 	});
@@ -798,7 +799,7 @@
 					tracedImage: traced,
 					patientName,
 					dateStr: formatDate(date),
-					templateName: data.templateName,
+					templateName: tr(data.templateName),
 					imageName: titleName,
 					results: results.filter((r) => !(r.group === 'freehand' && hiddenFreehand.has(r.key))),
 					calibrated: !!scale,
@@ -863,10 +864,10 @@
 						onchange={(e) => changeTemplate((e.currentTarget as HTMLSelectElement).value)}
 					>
 						{#if !cephTemplates.byId(data.templateId)}
-							<option value={data.templateId}>{data.templateName}</option>
+							<option value={data.templateId}>{tr(data.templateName)}</option>
 						{/if}
 						{#each cephTemplates.list as tpl (tpl.id)}
-							<option value={tpl.id}>{tpl.name}</option>
+							<option value={tpl.id}>{tr(tpl.name)}</option>
 						{/each}
 					</select>
 				</label>
@@ -1055,7 +1056,7 @@
 									<label class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-neutral-800">
 										<input type="checkbox" checked={line.visible} onchange={(e) => setLineVisible(line.name, (e.currentTarget as HTMLInputElement).checked)} class="accent-primary" />
 										<span class="h-0.5 w-4 shrink-0 rounded" style="background: {line.color ?? 'rgba(255,255,255,0.7)'};"></span>
-										<span class="truncate">{line.name}</span>
+										<span class="truncate">{tr(line.name)}</span>
 									</label>
 								{/each}
 							</div>
@@ -1269,7 +1270,7 @@
 			{#key key}
 				<CephDescriptionDialog
 					bind:open={descOpen}
-					label={results.find((r) => r.key === key)?.label ?? MEASUREMENT_LABELS[key]?.label ?? key}
+					label={results.find((r) => r.key === key)?.label ?? measurementText(key, MEASUREMENT_LABELS[key]?.label ?? key)}
 					initial={data.definition.measurementDescriptions?.[key] ?? {}}
 					onSave={(desc) => editDescriptions(key, desc)}
 				/>

@@ -15,6 +15,7 @@ import { imageDataUrl } from '$lib/services/image-data';
 import { baseName, dirOf, exists, fileName, joinPath } from '$lib/services/files';
 import { toLocalISODate } from '$lib/utils';
 import { i18n } from '$lib/i18n';
+import { num } from '$lib/i18n/clinical';
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'tif', 'tiff'];
 export const MAX_IMAGE_MB = 100;
@@ -64,7 +65,7 @@ async function loadImage(path: string): Promise<LoadedImage> {
 	const stat = await window.desktop.stat(path);
 	if (!stat) throw new OpenError(i18n.t.app.openFailed.replace('{file}', name));
 	const mb = stat.size / 1024 / 1024;
-	if (mb > MAX_IMAGE_MB) throw new OpenError(i18n.t.app.tooLarge.replace('{size}', mb.toFixed(1)).replace('{mb}', String(MAX_IMAGE_MB)));
+	if (mb > MAX_IMAGE_MB) throw new OpenError(i18n.t.app.tooLarge.replace('{size}', num(mb.toFixed(1))).replace('{mb}', String(MAX_IMAGE_MB)));
 	const base64 = await window.desktop.readBase64(path);
 	try {
 		if (!looksLikeImage(base64)) throw new Error('unknown signature');

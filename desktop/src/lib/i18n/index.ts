@@ -1,4 +1,10 @@
-/** Texts: the ones shared with DentVault's ceph tool plus the standalone app's own. English only. */
+/**
+ * Texts: the ones shared with DentVault's ceph tool plus the standalone app's own. English is
+ * written here and in shared.ts, German in de.ts; clinical names and interpretations live in
+ * clinical.ts. Read `i18n.t` inside the markup or a $derived, so it follows the language switch.
+ */
+import { de } from './de';
+import { language } from './language.svelte';
 import { shared } from './shared';
 
 const isMac = window.desktop?.platform === 'darwin';
@@ -83,6 +89,8 @@ const app = {
 	settings: {
 		title: 'Settings',
 		general: 'General',
+		language: 'Language',
+		languageHint: 'For the whole app and the PDF reports. Saved analyses and texts you wrote yourself don’t change.',
 		defaultFolder: 'Default folder',
 		defaultFolderHint: 'File dialogs and the folder list start here. Empty = the last folder used.',
 		fileNames: 'Export file names',
@@ -112,12 +120,20 @@ const cephCompare = {
 };
 
 /** Shortcut symbols are the Mac's; elsewhere they read Ctrl / Shift. */
-function localKeys<T>(v: T): T {
+function localKeys<T>(v: T, ctrl = 'Ctrl', shift = 'Shift'): T {
 	if (isMac) return v;
-	if (typeof v === 'string') return v.replace(/⇧⌘/g, 'Ctrl+Shift+').replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+') as T;
-	if (Array.isArray(v)) return v.map(localKeys) as T;
-	if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localKeys(x)])) as T;
+	if (typeof v === 'string') return v.replace(/⇧⌘/g, `${ctrl}+${shift}+`).replace(/⌘/g, `${ctrl}+`).replace(/⇧/g, `${shift}+`) as T;
+	if (Array.isArray(v)) return v.map((x) => localKeys(x, ctrl, shift)) as T;
+	if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localKeys(x, ctrl, shift)])) as T;
 	return v;
 }
 
-export const i18n = { t: localKeys({ ...app, ...shared, ceph, cephCompare }) };
+const en = { ...app, ...shared, ceph, cephCompare };
+export type Texts = typeof en;
+const texts = { en: localKeys(en), de: localKeys(de, 'Strg', 'Umschalt') };
+
+export const i18n = {
+	get t(): Texts {
+		return texts[language.current];
+	},
+};

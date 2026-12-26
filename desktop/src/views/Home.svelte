@@ -17,7 +17,7 @@
 		onCommand: (name: string) => void;
 	} = $props();
 
-	const t = i18n.t.app;
+	const t = $derived(i18n.t.app);
 
 	interface Row {
 		name: string;

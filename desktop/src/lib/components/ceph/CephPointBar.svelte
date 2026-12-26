@@ -19,6 +19,7 @@
 		type CephLandmarkGroup,
 	} from '$lib/services/ceph/standard-template';
 	import { i18n } from '$lib/i18n';
+	import { num } from '$lib/i18n/clinical';
 	import { scrollIndicator } from '$lib/actions/scrollIndicator';
 
 	let {
@@ -281,7 +282,7 @@
 						mm
 					</label>
 					{#if calibrationPlaced && scale}
-						<span class="font-mono text-[11px] text-muted-foreground">{t.calibrationDone.replace('{mm}', String(scale.realWorldDistance)).replace('{px}', String(Math.round(scale.pixelDistance)))}</span>
+						<span class="font-mono text-[11px] text-muted-foreground">{t.calibrationDone.replace('{mm}', num(scale.realWorldDistance)).replace('{px}', String(Math.round(scale.pixelDistance)))}</span>
 					{:else}
 						<button type="button" class="ml-auto {action}" onclick={onSkipCalibration}>{t.skipCalibration}</button>
 					{/if}

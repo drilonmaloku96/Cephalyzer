@@ -9,6 +9,7 @@ import { jsPDF } from 'jspdf';
 import type { CephMeasurementGroup, CephMeasurementStatus } from '$lib/types';
 import { pdfText } from '$lib/services/pdf-text';
 import { i18n } from '$lib/i18n';
+import { num } from '$lib/i18n/clinical';
 import { COMPARE_COLORS, SAME_COLOR, compareSummary, isNotable, type ComparisonRow } from './comparison';
 
 const PAGE_W = 297;
@@ -35,7 +36,7 @@ type Rgb = [number, number, number];
 const INK: Rgb = [20, 20, 20];
 const GREY: Rgb = [105, 105, 105];
 const hex = (h: string): Rgb => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
+const fmt = (v: number) => num(Math.round(v * 10) / 10);
 const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
 const statusRgb = (s: CephMeasurementStatus | null): Rgb => (s === 'alert' ? [190, 60, 50] : s === 'warning' ? [170, 112, 20] : s === 'normal' ? [25, 120, 75] : INK);
 

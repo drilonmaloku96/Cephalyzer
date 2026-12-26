@@ -29,6 +29,10 @@ interface Window {
 		openPath(path: string): Promise<void>;
 		pathOfDrop(file: File): string;
 		flushed(ok: boolean): void;
+		/** Language of the menu bar and of native questions. */
+		setLanguage(language: 'en' | 'de'): void;
+		/** A native yes / no question; waits for the answer. */
+		confirm(message: string, yes: string, no: string): boolean;
 		onOpenFile(fn: (path: string) => void): () => void;
 		onMenu(fn: (command: string) => void): () => void;
 		onFlush(fn: () => void): () => void;

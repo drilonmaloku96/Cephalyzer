@@ -11,6 +11,7 @@
 	import { smoothPath, type XY } from '$lib/services/ceph/geometry';
 	import type { CephScale, ShownMeasurement } from '$lib/services/ceph/analysis';
 	import { freehandMm, geometryAnchor, vertexArc } from '$lib/services/ceph/analysis';
+	import { num } from '$lib/i18n/clinical';
 	import { CALIBRATION_POINTS, landmarkCode } from '$lib/services/ceph/standard-template';
 	import { OVERLAY_HALO, overlayStyle, type CephOverlayPath } from '$lib/services/ceph/overlays';
 
@@ -266,7 +267,7 @@
 		<line x1={calib.a.x} y1={calib.a.y} x2={calib.b.x} y2={calib.b.y} stroke="rgba(255,255,255,0.6)" stroke-width={1.5 * px} />
 		<path d={capPath(calib.a, calib.b, 4 * px)} stroke="rgba(255,255,255,0.6)" stroke-width={1.5 * px} />
 		{@const mid = { x: (calib.a.x + calib.b.x) / 2, y: (calib.a.y + calib.b.y) / 2 - 23 * px }}
-		{@const text = `${scale.realWorldDistance}mm`}
+		{@const text = `${num(scale.realWorldDistance)}mm`}
 		<rect x={mid.x - labelWidth(text) / 2} y={mid.y - 7 * px} width={labelWidth(text)} height={14 * px} rx={3 * px} fill="rgba(0,0,0,0.6)" />
 		<text x={mid.x} y={mid.y + 3.5 * px} text-anchor="middle" font-size={10 * px} font-weight="500" fill="rgba(255,255,255,0.85)" style="user-select: none;">{text}</text>
 	{/if}
@@ -295,7 +296,7 @@
 	<!-- Freehand distances -->
 	{#each freehand as f (f.id)}
 		{@const mm = freehandMm(f, scale)}
-		{@const text = `${f.name} ${mm === null ? '—' : `${mm} mm`}`}
+		{@const text = `${f.name} ${mm === null ? '—' : `${num(mm)} mm`}`}
 		{@const mid = { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 - 12 * px }}
 		<line x1={f.a.x} y1={f.a.y} x2={f.b.x} y2={f.b.y} stroke="rgba(0,0,0,0.5)" stroke-width={3.6 * px} />
 		<line x1={f.a.x} y1={f.a.y} x2={f.b.x} y2={f.b.y} stroke="#34d399" stroke-width={1.6 * px} />

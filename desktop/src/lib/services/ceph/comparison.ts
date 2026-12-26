@@ -17,6 +17,7 @@ import { allPoints, calibrationScale, computeResults, geometryAnchor, highlightG
 import { buildOverlays, isToothOverlay, type CephOverlayPath } from './overlays';
 import { unitSuffix } from './units';
 import { i18n } from '$lib/i18n';
+import { num, shownResults } from '$lib/i18n/clinical';
 
 /** Classic's layer colours: first analysis red, second blue. */
 /** Lines lying on each other in both tracings. */
@@ -347,7 +348,7 @@ export function compareLayers(sources: (CompareSource | null)[], files: (Compari
 		if (!s || !file) return [];
 		const geometry = view.selected ? highlightGeometry(s.definition, view.selected, s.landmarks) : null;
 		const r = geometry ? resultsOf(s).find((x) => x.key === view.selected) : undefined;
-		const label = r && r.value !== null ? `${r.label} ${Math.round(r.value * 10) / 10}${unitSuffix(r.unit)}` : '';
+		const label = r && r.value !== null ? `${r.label} ${num(Math.round(r.value * 10) / 10)}${unitSuffix(r.unit)}` : '';
 		return [{ file, color: COMPARE_COLORS[i], visible: visible[i], highlight: geometry && label ? { geometry, label } : null }];
 	});
 }
@@ -432,7 +433,7 @@ export const compareSummary = (rows: ComparisonRow[]) =>
 		return { s, a, b, change: b - a, good: a === b ? null : s === 'normal' ? b > a : b < a };
 	});
 
-export const resultsOf = (s: CompareSource) => computeResults(s.definition, s.landmarks, s.calibrationMm, s.freehand);
+export const resultsOf = (s: CompareSource) => shownResults(computeResults(s.definition, s.landmarks, s.calibrationMm, s.freehand));
 
 /** Classic's change threshold for highlighting a difference between the two analyses. */
 export const NOTABLE_CHANGE = 2;

@@ -14,6 +14,7 @@
 	import CephTemplateEditor from '$lib/components/ceph/CephTemplateEditor.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { i18n } from '$lib/i18n';
+	import { tr } from '$lib/i18n/clinical';
 	import { formatDate } from '$lib/utils';
 
 	const t = $derived(i18n.t.cephEditor);
@@ -77,19 +78,19 @@
 	}
 
 	async function duplicate(tpl: CephTemplate) {
-		const copy = await cephTemplates.duplicate(tpl.id, t.copyName.replace('{name}', tpl.name));
+		const copy = await cephTemplates.duplicate(tpl.id, t.copyName.replace('{name}', tr(tpl.name)));
 		if (copy) edit(copy);
 	}
 
 	async function remove(tpl: CephTemplate) {
-		if (!confirm(t.deleteTemplateConfirm.replace('{name}', tpl.name))) return;
+		if (!confirm(t.deleteTemplateConfirm.replace('{name}', tr(tpl.name)))) return;
 		await cephTemplates.remove(tpl.id);
 	}
 
 	async function exportOne(tpl: CephTemplate) {
 		try {
 			if (await saveTextFileAs(templateFileName(tpl), exportTemplateJson(tpl), { name: 'JSON', extensions: ['json'] }))
-				say('success', t.exported.replace('{name}', tpl.name));
+				say('success', t.exported.replace('{name}', tr(tpl.name)));
 		} catch (e) {
 			console.error('Template export failed:', e);
 		}
@@ -103,7 +104,7 @@
 			const tpl = importTemplateJson(file.text, base);
 			if (!tpl) return say('error', t.importFailed);
 			await cephTemplates.create(tpl);
-			say('success', t.imported.replace('{name}', tpl.name));
+			say('success', t.imported.replace('{name}', tr(tpl.name)));
 		} catch (e) {
 			console.error('Template import failed:', e);
 			say('error', t.importFailed);
@@ -134,7 +135,7 @@
 	{#each cephTemplates.list.filter((x) => cephTemplates.isModified(x.id)) as tpl (tpl.id)}
 		<div class="flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning-light/50 px-4 py-3">
 			<div class="min-w-0 flex-1">
-				<p class="text-sm font-semibold text-warning">{t.settingsModified}: {tpl.name}</p>
+				<p class="text-sm font-semibold text-warning">{t.settingsModified}: {tr(tpl.name)}</p>
 				<p class="text-xs text-muted-foreground">{t.settingsModifiedHint}</p>
 			</div>
 			<Button variant="outline" size="sm" onclick={() => resetBuiltIn(tpl)}>{t.resetDefault}</Button>
@@ -156,11 +157,11 @@
 				<div class="rounded-lg border border-border bg-card px-4 py-3">
 					<div class="min-w-0">
 						<div class="flex flex-wrap items-center gap-1.5">
-							<span class="text-sm font-semibold text-foreground">{tpl.name}</span>
+							<span class="text-sm font-semibold text-foreground">{tr(tpl.name)}</span>
 							{#if builtIn}<span class="rounded border border-border px-1.5 py-px text-[10px] text-muted-foreground">{t.builtIn}</span>{/if}
 							{#if cephTemplates.defaultId === tpl.id}<span class="rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-medium text-primary">{t.isDefault}</span>{/if}
 						</div>
-						{#if tpl.description}<p class="mt-0.5 text-xs text-muted-foreground">{tpl.description}</p>{/if}
+						{#if tpl.description}<p class="mt-0.5 text-xs text-muted-foreground">{tr(tpl.description)}</p>{/if}
 						<p class="mt-0.5 text-xs text-muted-foreground">
 							{counts(tpl)}{tpl.createdAt && !builtIn ? ` · ${t.created.replace('{date}', formatDate(tpl.createdAt.slice(0, 10)))}` : ''}
 						</p>
@@ -183,17 +184,17 @@
 </section>
 
 {#if editing}
-	<FullScreenView open={true} onClose={closeEditor} title={t.editTitle.replace('{name}', editing.name)} maxWidth="max-w-[1400px]">
+	<FullScreenView open={true} onClose={closeEditor} title={t.editTitle.replace('{name}', tr(editing.name))} maxWidth="max-w-[1400px]">
 		<div class="flex flex-col gap-4 p-4">
 			{#if !editingBuiltIn}
 				<section class="grid gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:grid-cols-[1fr_1.6fr]">
 					<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
 						{t.templateName}
-						<input class={field} bind:value={editing.name} oninput={scheduleSave} />
+						<input class={field} bind:value={() => tr(editing!.name), (v) => (editing!.name = v)} oninput={scheduleSave} />
 					</label>
 					<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
 						{t.templateDescription}
-						<input class={field} bind:value={editing.description} oninput={scheduleSave} />
+						<input class={field} bind:value={() => tr(editing!.description ?? ''), (v) => (editing!.description = v)} oninput={scheduleSave} />
 					</label>
 				</section>
 			{/if}

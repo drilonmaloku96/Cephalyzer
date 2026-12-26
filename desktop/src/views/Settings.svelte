@@ -2,12 +2,13 @@
 	import FullScreenView from '$lib/components/ui/FullScreenView.svelte';
 	import CephTemplatesSettings from '$lib/components/settings/CephTemplatesSettings.svelte';
 	import { Button } from '$lib/components/ui/button';
-	import { DEFAULT_TEMPLATES, prefs } from '$lib/stores/prefs.svelte';
+	import { defaultFileNames, prefs } from '$lib/stores/prefs.svelte';
 	import { i18n } from '$lib/i18n';
+	import { language } from '$lib/i18n/language.svelte';
 
 	let { onClose }: { onClose: () => void } = $props();
-	const t = i18n.t.settings;
-	const ta = i18n.t.app;
+	const t = $derived(i18n.t.settings);
+	const ta = $derived(i18n.t.app);
 
 	async function browse() {
 		const [dir] = await window.desktop.openDialog({ title: t.defaultFolder, defaultPath: prefs.dialogFolder, properties: ['openDirectory', 'createDirectory'] });
@@ -30,6 +31,16 @@
 					{/each}
 				</div>
 			</div>
+			<div class="flex flex-wrap items-center gap-3 text-sm">
+				<span class="w-32 text-xs font-medium text-muted-foreground">{t.language}</span>
+				<div class="flex overflow-hidden rounded-md border border-border" role="group" aria-label={t.language}>
+					<!-- Each language by its own name, so it is found from the other one -->
+					{#each [{ k: 'en', l: 'English' }, { k: 'de', l: 'Deutsch' }] as const as o (o.k)}
+						<button type="button" lang={o.k} aria-pressed={language.current === o.k} class="px-3 py-1.5 text-xs font-medium {language.current === o.k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}" onclick={() => (language.current = o.k)}>{o.l}</button>
+					{/each}
+				</div>
+				<span class="min-w-[16rem] flex-1 text-xs text-muted-foreground">{t.languageHint}</span>
+			</div>
 			<div class={label}>
 				<label for="default-folder">{t.defaultFolder}</label>
 				<div class="flex gap-2">
@@ -41,12 +52,12 @@
 			<div class="flex flex-col gap-2">
 				<h3 class="text-sm font-medium">{t.fileNames}</h3>
 				<div class="grid gap-3 sm:grid-cols-2">
-					<label class={label}>{t.normalTemplate}<input class={field} bind:value={prefs.normalTemplate} placeholder={DEFAULT_TEMPLATES.normalTemplate} /></label>
-					<label class={label}>{t.comparisonTemplate}<input class={field} bind:value={prefs.comparisonTemplate} placeholder={DEFAULT_TEMPLATES.comparisonTemplate} /></label>
+					<label class={label}>{t.normalTemplate}<input class={field} bind:value={prefs.normalTemplate} placeholder={defaultFileNames().normalTemplate} /></label>
+					<label class={label}>{t.comparisonTemplate}<input class={field} bind:value={prefs.comparisonTemplate} placeholder={defaultFileNames().comparisonTemplate} /></label>
 				</div>
 				<div class="flex items-start gap-3">
 					<p class="flex-1 text-xs text-muted-foreground">{t.fileNamesHint}</p>
-					<Button variant="ghost" size="sm" onclick={() => { prefs.normalTemplate = DEFAULT_TEMPLATES.normalTemplate; prefs.comparisonTemplate = DEFAULT_TEMPLATES.comparisonTemplate; }}>{t.reset}</Button>
+					<Button variant="ghost" size="sm" onclick={() => { prefs.normalTemplate = defaultFileNames().normalTemplate; prefs.comparisonTemplate = defaultFileNames().comparisonTemplate; }}>{t.reset}</Button>
 				</div>
 			</div>
 		</section>

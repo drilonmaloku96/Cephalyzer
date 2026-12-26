@@ -1,14 +1,24 @@
+import { language } from '$lib/i18n/language.svelte';
+
 /** App preferences, per computer. The first three keys are Cephalyzer 1.x's, so its settings carry over. */
 const KEYS = { defaultFolder: 'defaultUploadPath', normalTemplate: 'normalExportTemplate', comparisonTemplate: 'comparisonExportTemplate' } as const;
-export const DEFAULT_TEMPLATES = { normalTemplate: 'cephalometric-analysis', comparisonTemplate: 'cephalometric-comparison' };
+const FILE_NAMES = {
+	en: { normalTemplate: 'cephalometric-analysis', comparisonTemplate: 'cephalometric-comparison' },
+	de: { normalTemplate: 'kephalometrische-analyse', comparisonTemplate: 'kephalometrischer-vergleich' },
+};
+type FileNameKey = keyof (typeof FILE_NAMES)['en'];
+/** Default export file names in the app's language. */
+export const defaultFileNames = () => FILE_NAMES[language.current];
+/** The user's own file name; null = the default, which follows the language. */
+const ownName = (key: FileNameKey, v: string | null) => (v === null || v === FILE_NAMES.en[key] || v === FILE_NAMES.de[key] ? null : v);
 
 // The start screen's former list of recent patients — nothing of it stays behind
 localStorage.removeItem('cephalyzer:recent');
 
 function createPrefs() {
 	let defaultFolder = $state(localStorage.getItem(KEYS.defaultFolder) ?? '');
-	let normalTemplate = $state(localStorage.getItem(KEYS.normalTemplate) || DEFAULT_TEMPLATES.normalTemplate);
-	let comparisonTemplate = $state(localStorage.getItem(KEYS.comparisonTemplate) || DEFAULT_TEMPLATES.comparisonTemplate);
+	let normalTemplate = $state(ownName('normalTemplate', localStorage.getItem(KEYS.normalTemplate) || null));
+	let comparisonTemplate = $state(ownName('comparisonTemplate', localStorage.getItem(KEYS.comparisonTemplate) || null));
 	let folder = $state(localStorage.getItem('cephalyzer:folder') ?? '');
 	let theme = $state<'dark' | 'light'>(localStorage.getItem('cephalyzer:theme') === 'light' ? 'light' : 'dark');
 
@@ -30,18 +40,20 @@ function createPrefs() {
 			else localStorage.removeItem(KEYS.defaultFolder);
 		},
 		get normalTemplate() {
-			return normalTemplate;
+			return normalTemplate ?? defaultFileNames().normalTemplate;
 		},
 		set normalTemplate(v: string) {
-			normalTemplate = v;
-			localStorage.setItem(KEYS.normalTemplate, v);
+			normalTemplate = ownName('normalTemplate', v);
+			if (normalTemplate === null) localStorage.removeItem(KEYS.normalTemplate);
+			else localStorage.setItem(KEYS.normalTemplate, v);
 		},
 		get comparisonTemplate() {
-			return comparisonTemplate;
+			return comparisonTemplate ?? defaultFileNames().comparisonTemplate;
 		},
 		set comparisonTemplate(v: string) {
-			comparisonTemplate = v;
-			localStorage.setItem(KEYS.comparisonTemplate, v);
+			comparisonTemplate = ownName('comparisonTemplate', v);
+			if (comparisonTemplate === null) localStorage.removeItem(KEYS.comparisonTemplate);
+			else localStorage.setItem(KEYS.comparisonTemplate, v);
 		},
 		/** Folder shown on the start screen. */
 		get folder() {

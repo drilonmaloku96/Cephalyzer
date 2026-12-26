@@ -10,6 +10,7 @@
  * these clinical names live with the template data, not in i18n.
  */
 import type { CephMeasurementDescription, CephMeasurementGroup, CephPointDef, CephTemplate } from '$lib/types';
+import { codeText, landmarkText } from '$lib/i18n/clinical';
 
 /** Ruler marks used for calibration (permanent in every template). */
 export const CALIBRATION_POINTS = ['IP1', 'IP2'] as const;
@@ -399,7 +400,7 @@ const LANDMARK_CODES: Record<string, string> = {
 };
 
 export function landmarkCode(name: string): string {
-	return LANDMARK_CODES[name] ?? name;
+	return codeText(name, LANDMARK_CODES[name] ?? name);
 }
 
 const DENTAL_LANDMARKS = new Set(['OK IS1', 'OK Ap1', 'UK IS1', 'UK AP1', 'LM Cusp']);
@@ -417,7 +418,7 @@ export function landmarkGroup(p: CephPointDef): CephLandmarkGroup {
 /** English label + hint for a landmark; custom points use their own name and description. */
 export function landmarkLabel(p: CephPointDef): CephLabel {
 	const known = LANDMARK_LABELS[p.name];
-	if (known) return known;
+	if (known) return landmarkText(p.name, known);
 	const desc = p.description ?? '';
 	const dash = desc.indexOf(' - ');
 	return { label: p.name, hint: dash >= 0 ? desc.slice(dash + 3) : desc };

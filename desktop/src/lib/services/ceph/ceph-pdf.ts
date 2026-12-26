@@ -11,6 +11,7 @@ import { jsPDF } from 'jspdf';
 import type { CephFreehandDistance, CephMeasurementGroup, CephMeasurementResult, CephTemplate } from '$lib/types';
 import { pdfText } from '$lib/services/pdf-text';
 import { i18n } from '$lib/i18n';
+import { num } from '$lib/i18n/clinical';
 import { freehandMm, geometryAnchor, vertexArc, type CephScale, type ShownMeasurement } from './analysis';
 import { smoothPath, type XY } from './geometry';
 import { CALIBRATION_POINTS, landmarkCode } from './standard-template';
@@ -151,7 +152,7 @@ export async function renderTracingImage(input: TracingImageInput): Promise<{ da
 		ctx.font = `500 ${11 * u}px sans-serif`;
 		ctx.textAlign = 'center';
 		ctx.fillStyle = 'rgba(255,255,255,0.9)';
-		ctx.fillText(`${input.scale.realWorldDistance}mm`, (c1.x + c2.x) / 2, (c1.y + c2.y) / 2 - 8 * u);
+		ctx.fillText(`${num(input.scale.realWorldDistance)}mm`, (c1.x + c2.x) / 2, (c1.y + c2.y) / 2 - 8 * u);
 		ctx.textAlign = 'start';
 	}
 
@@ -165,7 +166,7 @@ export async function renderTracingImage(input: TracingImageInput): Promise<{ da
 		ctx.lineTo(f.b.x, f.b.y);
 		ctx.stroke();
 		const mm = freehandMm(f, input.scale);
-		const label = `${f.name}${mm === null ? '' : ` ${mm} mm`}`;
+		const label = `${f.name}${mm === null ? '' : ` ${num(mm)} mm`}`;
 		ctx.fillStyle = '#a7f3d0';
 		ctx.fillText(label, (f.a.x + f.b.x) / 2 + 4 * u, (f.a.y + f.b.y) / 2 - 4 * u);
 	}
@@ -281,7 +282,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 	return btoa(binary);
 }
 
-const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
+const fmt = (v: number) => num(Math.round(v * 10) / 10);
 const unitOf = (r: CephMeasurementResult) => unitSuffix(r.unit);
 
 /** Returns the PDF as base64 without a data: prefix. */

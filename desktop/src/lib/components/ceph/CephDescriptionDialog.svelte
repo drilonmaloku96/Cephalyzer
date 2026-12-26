@@ -8,6 +8,7 @@
 	import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '$lib/components/ui/dialog';
 	import { Button } from '$lib/components/ui/button';
 	import { i18n } from '$lib/i18n';
+	import { tr } from '$lib/i18n/clinical';
 
 	let {
 		open = $bindable(false),
@@ -57,7 +58,7 @@
 				<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
 					{b.label}
 					<textarea
-						bind:value={draft[b.key]}
+						bind:value={() => tr(draft[b.key]), (v) => (draft[b.key] = v)}
 						rows="2"
 						class="resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary/60"
 					></textarea>

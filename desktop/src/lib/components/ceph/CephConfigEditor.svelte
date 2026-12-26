@@ -32,6 +32,7 @@
 	import CephTemplateEditor from './CephTemplateEditor.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { i18n } from '$lib/i18n';
+	import { tr } from '$lib/i18n/clinical';
 	import { formatDate } from '$lib/utils';
 
 	let {
@@ -106,19 +107,19 @@
 	}
 
 	function load(tpl: CephTemplate) {
-		if (!confirm(t.loadConfirm.replace('{name}', tpl.name))) return;
+		if (!confirm(t.loadConfirm.replace('{name}', tr(tpl.name)))) return;
 		onApplyTemplate(tpl.id);
 	}
 
 	function updateToTemplate() {
-		if (!current || !confirm(t.updateConfirm.replace('{name}', current.name))) return;
+		if (!current || !confirm(t.updateConfirm.replace('{name}', tr(current.name)))) return;
 		onApplyTemplate(current.id);
 	}
 
 	async function exportOne(tpl: CephTemplate) {
 		try {
 			if (await saveTextFileAs(templateFileName(tpl), exportTemplateJson(tpl), { name: 'JSON', extensions: ['json'] }))
-				say('success', t.exported.replace('{name}', tpl.name));
+				say('success', t.exported.replace('{name}', tr(tpl.name)));
 		} catch (e) {
 			console.error('Template export failed:', e);
 		}
@@ -132,7 +133,7 @@
 			const tpl = importTemplateJson(file.text, base);
 			if (!tpl) return say('error', t.importFailed);
 			await cephTemplates.create(tpl);
-			say('success', t.imported.replace('{name}', tpl.name));
+			say('success', t.imported.replace('{name}', tr(tpl.name)));
 		} catch (e) {
 			console.error('Template import failed:', e);
 			say('error', t.importFailed);
@@ -140,7 +141,7 @@
 	}
 
 	async function remove(tpl: CephTemplate) {
-		if (!confirm(t.deleteTemplateConfirm.replace('{name}', tpl.name))) return;
+		if (!confirm(t.deleteTemplateConfirm.replace('{name}', tr(tpl.name)))) return;
 		await cephTemplates.remove(tpl.id);
 	}
 
@@ -190,7 +191,7 @@
 >
 	<header class="panel-bar flex h-[52px] shrink-0 items-center gap-2.5 border-b px-4">
 		<CephToolIcon tool="editor" />
-		<h2 class="min-w-0 flex-1 truncate text-sm font-semibold">{t.analysisTitle.replace('{name}', data.templateName || t.scratchName)}</h2>
+		<h2 class="min-w-0 flex-1 truncate text-sm font-semibold">{t.analysisTitle.replace('{name}', tr(data.templateName) || t.scratchName)}</h2>
 		<button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground" title="{i18n.t.actions.close} (Esc)" aria-label={i18n.t.actions.close} onclick={() => (open = false)}>
 			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" class="h-4 w-4"><path d="M18 6 6 18M6 6l12 12" /></svg>
 		</button>
@@ -201,18 +202,18 @@
 			<div class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
 				<div class="min-w-0 flex-1">
 					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-semibold text-foreground">{t.basedOn.replace('{name}', data.templateName || t.scratchName)}</span>
+						<span class="text-sm font-semibold text-foreground">{t.basedOn.replace('{name}', tr(data.templateName) || t.scratchName)}</span>
 						{#if !matches}
 							<span class="rounded-full border border-warning/50 bg-warning-light px-2 py-px text-[11px] font-medium text-warning">{t.unsaved}</span>
 						{/if}
 					</div>
 					<p class="mt-0.5 text-xs text-muted-foreground">
 						{#if matches && current}
-							{t.matches.replace('{name}', current.name)}
+							{t.matches.replace('{name}', tr(current.name))}
 						{:else if current}
-							{t.differs.replace('{name}', current.name)}
+							{t.differs.replace('{name}', tr(current.name))}
 						{:else if data.templateId}
-							{t.templateGone.replace('{name}', data.templateName)}
+							{t.templateGone.replace('{name}', tr(data.templateName))}
 						{:else}
 							{t.notSaved}
 						{/if}
@@ -275,12 +276,12 @@
 						<div class="flex items-start gap-2 rounded-md border px-3 py-2 {active ? 'border-primary/60 bg-primary/5' : 'border-border'}">
 							<div class="min-w-0 flex-1">
 								<div class="flex flex-wrap items-center gap-1.5">
-									<span class="truncate text-sm font-medium text-foreground">{tpl.name}</span>
+									<span class="truncate text-sm font-medium text-foreground">{tr(tpl.name)}</span>
 									{#if active}<span class="rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-medium text-primary">{t.active}</span>{/if}
 									{#if cephTemplates.isBuiltIn(tpl.id)}<span class="rounded border border-border px-1.5 py-px text-[10px] text-muted-foreground">{t.builtIn}</span>{/if}
 									{#if cephTemplates.defaultId === tpl.id}<span class="rounded border border-border px-1.5 py-px text-[10px] text-muted-foreground">{t.isDefault}</span>{/if}
 								</div>
-								{#if tpl.description}<p class="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{tpl.description}</p>{/if}
+								{#if tpl.description}<p class="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{tr(tpl.description)}</p>{/if}
 								<p class="mt-0.5 text-[11px] text-muted-foreground">
 									{counts(tpl)}{tpl.createdAt && !cephTemplates.isBuiltIn(tpl.id) ? ` · ${t.created.replace('{date}', formatDate(tpl.createdAt.slice(0, 10)))}` : ''}
 								</p>

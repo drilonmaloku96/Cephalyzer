@@ -14,7 +14,7 @@
 	import { Dialog, DialogContent, DialogHeader, DialogTitle } from '$lib/components/ui/dialog';
 	import { Button } from '$lib/components/ui/button';
 	import { baseName, exists, fileName, joinPath, safeFileName } from '$lib/services/files';
-	import { prefs } from '$lib/stores/prefs.svelte';
+	import { defaultFileNames, prefs } from '$lib/stores/prefs.svelte';
 	import { i18n } from '$lib/i18n';
 
 	let {
@@ -39,7 +39,7 @@
 		onExport: (r: ExportRequest) => Promise<void>;
 	} = $props();
 
-	const t = i18n.t.export;
+	const t = $derived(i18n.t.export);
 	let name = $state('');
 	let target = $state('');
 	let pdf = $state(localStorage.getItem('cephalyzer:export_pdf') !== '0');
@@ -50,7 +50,7 @@
 	$effect.pre(() => {
 		if (!open) return;
 		untrack(() => {
-			name = `${safeFileName(patientName) || safeFileName(baseName(imageName))}_${safeFileName(prefs.normalTemplate) || 'cephalometric-analysis'}`;
+			name = `${safeFileName(patientName) || safeFileName(baseName(imageName))}_${safeFileName(prefs.normalTemplate) || defaultFileNames().normalTemplate}`;
 			target = folder;
 			error = '';
 		});

@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('desktop', {
 	openPath: call('open-path'),
 	pathOfDrop: (file) => webUtils.getPathForFile(file),
 	flushed: (ok) => ipcRenderer.send('flushed', ok),
+	setLanguage: (language) => ipcRenderer.send('language', language),
+	confirm: (message, yes, no) => ipcRenderer.sendSync('confirm', message, yes, no),
 	onOpenFile: listen('open-file'),
 	onMenu: listen('menu'),
 	onFlush: listen('flush'),

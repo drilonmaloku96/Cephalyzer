@@ -28,7 +28,7 @@ npm test             # drives the real app in a temporary profile
 npm run dist:mac     # DMGs for Apple silicon and Intel in dist-electron/
 ```
 
-The analysis tool itself is shared with DentVault and copied by `npm run sync` (see `desktop/scripts/sync-from-dentvault.mjs`); don't edit those files here. The app's own parts are `src/views`, `src/lib/standalone` and `electron/`.
+The analysis tool itself is shared with DentVault and copied by `npm run sync` (see `desktop/scripts/sync-from-dentvault.mjs`); don't edit those files here. The app speaks English and German (*Settings → Language*; also menus and PDF reports); DentVault doesn't, so the sync adds the hooks for it to the copies (`desktop/scripts/language.mjs`). German texts: `desktop/src/lib/i18n/de.ts` and `clinical-de.ts`; `.ceph` files stay the same in both languages. The app's own parts are `src/views`, `src/lib/standalone` and `electron/`.
 
 ## Quick Start
 

@@ -4,6 +4,7 @@
 	import { COMPARE_COLORS, compareSummary, isNotable, type ComparisonRow } from '$lib/services/ceph/comparison';
 	import { unitSuffix } from '$lib/services/ceph/units';
 	import { i18n } from '$lib/i18n';
+	import { num } from '$lib/i18n/clinical';
 
 	let { rows, ready, selected = $bindable() }: { rows: ComparisonRow[]; /** both analyses chosen */ ready: boolean; selected: string | null } = $props();
 
@@ -11,7 +12,7 @@
 	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom'];
 	const ICON = { normal: '●', warning: '▲', alert: '⬥', none: '○' } as const;
 	const tone = (s: CephMeasurementStatus | null) => (s === 'normal' ? 'text-success' : s === 'warning' ? 'text-warning' : s === 'alert' ? 'text-critical' : 'text-muted-foreground');
-	const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
+	const fmt = (v: number) => num(Math.round(v * 10) / 10);
 	const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
 
 	let filter = $state<'all' | 'changed' | 'outside'>('all');

@@ -13,6 +13,7 @@
 	import { MEASUREMENT_LABELS } from '$lib/services/ceph/standard-template';
 	import NormBar, { normTone } from '$lib/components/imaging/NormBar.svelte';
 	import { i18n } from '$lib/i18n';
+	import { measurementHint, measurementText, num } from '$lib/i18n/clinical';
 
 	let {
 		results,
@@ -82,7 +83,7 @@
 	const hidden = $derived(
 		[...definition.angles, ...(definition.distances ?? [])]
 			.filter((d) => !d.visible)
-			.map((d) => ({ key: d.name, label: d.isCustom ? d.name : (MEASUREMENT_LABELS[d.name]?.label ?? d.name) })),
+			.map((d) => ({ key: d.name, label: d.isCustom ? d.name : measurementText(d.name, MEASUREMENT_LABELS[d.name]?.label ?? d.name) })),
 	);
 	let showHidden = $state(false);
 
@@ -94,7 +95,7 @@
 		for (const g of groups) collapsed[g.group] = next;
 	}
 
-	const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
+	const fmt = (v: number) => num(Math.round(v * 10) / 10);
 	const unit = (r: CephMeasurementResult) => unitSuffix(r.unit);
 
 	function needsText(r: CephMeasurementResult): string {
@@ -145,8 +146,8 @@
 	let normSd = $state('');
 	function startNorm(r: CephMeasurementResult) {
 		normKey = r.key;
-		normValue = String(r.norm ?? '');
-		normSd = String(r.sd ?? '');
+		normValue = num(r.norm ?? '');
+		normSd = num(r.sd ?? '');
 	}
 	function commitNorm() {
 		const v = parseFloat(normValue.replace(',', '.'));
@@ -255,7 +256,7 @@
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
 							onclick={() => r.value !== null && onToggleShown(r.key)}
-							title={`${MEASUREMENT_LABELS[r.key]?.hint ?? r.key} — ${active ? t.hideConstruction : t.showConstruction}`}
+							title={`${r.group === 'custom' ? r.key : measurementHint(r.key, MEASUREMENT_LABELS[r.key]?.hint ?? r.key)} — ${active ? t.hideConstruction : t.showConstruction}`}
 							aria-pressed={active}
 							class="group/m relative w-full rounded-md border px-2.5 py-2 text-left transition-colors
 								{active ? 'border-primary/60 bg-primary/5' : 'border-border/60 bg-muted/10'}

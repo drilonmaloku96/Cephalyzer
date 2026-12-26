@@ -12,7 +12,7 @@
 	import { IMAGE_EXTENSIONS, OpenError, openAnalysis, type OpenedAnalysis } from '$lib/standalone/store';
 	import { i18n } from '$lib/i18n';
 
-	const t = i18n.t.app;
+	const t = $derived(i18n.t.app);
 
 	let opened = $state.raw<OpenedAnalysis | null>(null);
 	/** Files of the comparison; null = not open */

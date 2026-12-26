@@ -9,10 +9,11 @@
 	import { unitSuffix } from '$lib/services/ceph/units';
 	import { onMount } from 'svelte';
 	import type { CephMeasurementGroup, CephMeasurementStatus } from '$lib/types';
-	import { prefs } from '$lib/stores/prefs.svelte';
+	import { defaultFileNames, prefs } from '$lib/stores/prefs.svelte';
 	import { baseName, dirOf, fileName as nameOf, joinPath, safeFileName, showPdf } from '$lib/services/files';
 	import { formatDate, toLocalISODate } from '$lib/utils';
 	import { i18n } from '$lib/i18n';
+	import { measurementText, num } from '$lib/i18n/clinical';
 	import { compareSource, readForComparison, samePatientInFolder, type ComparedAnalysis } from '$lib/standalone/store';
 	import {
 		compareLayers,
@@ -138,7 +139,7 @@
 	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom'];
 	const statusTone = (s: CephMeasurementStatus | null) =>
 		s === 'normal' ? 'text-success' : s === 'warning' ? 'text-warning' : s === 'alert' ? 'text-critical' : 'text-muted-foreground';
-	const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
+	const fmt = (v: number) => num(Math.round(v * 10) / 10);
 	const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
 	const unitOf = unitSuffix;
 
@@ -146,7 +147,7 @@
 	async function generatePdf() {
 		if (!both || generating) return;
 		const [a, b] = sources as [CompareSource, CompareSource];
-		const name = `${safeFileName(patientName || baseName(b.fileName))}_${safeFileName(prefs.comparisonTemplate) || 'cephalometric-comparison'}.pdf`;
+		const name = `${safeFileName(patientName || baseName(b.fileName))}_${safeFileName(prefs.comparisonTemplate) || defaultFileNames().comparisonTemplate}.pdf`;
 		const path = await window.desktop.saveDialog({ title: t.generatePdf, defaultPath: joinPath(dirOf(b.file ?? a.file ?? ''), name), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
 		if (!path) return;
 		generating = true;
@@ -288,7 +289,7 @@
 									{#each groupRows as r (r.key)}
 										{@const sp = sparkline(r.values, r.norm, r.sd)}
 										<tr class="border-b border-border/50 last:border-b-0 hover:bg-muted/30">
-											<td class="sticky left-0 bg-card px-4 py-1.5 text-foreground">{r.label}</td>
+											<td class="sticky left-0 bg-card px-4 py-1.5 text-foreground">{r.group === 'custom' ? r.label : measurementText(r.key, r.label)}</td>
 											<td class="px-2 py-1.5 text-center font-mono text-muted-foreground">{r.norm !== null ? `${fmt(r.norm)} ± ${fmt(r.sd ?? 0)}` : '—'}</td>
 											{#each r.values as v, i (i)}
 												<td class="px-2 py-1.5 text-center font-mono {statusTone(r.statuses[i])}">{v !== null ? `${fmt(v)}${unitOf(r.unit)}` : '—'}</td>

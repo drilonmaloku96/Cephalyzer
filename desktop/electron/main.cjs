@@ -76,9 +76,9 @@ ipcMain.on('flushed', (_e, ok) => {
 	if (!ok) {
 		const answer = dialog.showMessageBoxSync(win, {
 			type: 'warning',
-			message: 'The analysis could not be saved',
-			detail: 'Its last changes would be lost. Go back and save it somewhere else with File → Save As…',
-			buttons: ['Go Back', 'Close Without Saving'],
+			message: L('The analysis could not be saved', 'Die Analyse konnte nicht gespeichert werden'),
+			detail: L('Its last changes would be lost. Go back and save it somewhere else with File → Save As…', 'Die letzten Änderungen gingen verloren. Gehen Sie zurück und sichern Sie sie mit Ablage → Sichern unter… an einem anderen Ort.'),
+			buttons: [L('Go Back', 'Zurück'), L('Close Without Saving', 'Ohne Sichern schließen')],
 			defaultId: 0,
 			cancelId: 0,
 		})
@@ -155,43 +155,103 @@ ipcMain.handle('open-path', async (_e, p) => {
 	if (error) throw new Error(error)
 })
 
+// ── Language ─────────────────────────────────────────────────────────────
+/** The page knows the language (Settings) and reports it when it loads and when it changes. */
+let german = false
+const L = (en, de) => (german ? de : en)
+ipcMain.on('language', (_e, language) => {
+	if (german === (language === 'de')) return
+	german = language === 'de'
+	buildMenu()
+	setAboutPanel()
+})
+ipcMain.on('confirm', (e, message, yes, no) => {
+	e.returnValue = dialog.showMessageBoxSync(win, { type: 'question', message, buttons: [yes, no], defaultId: 0, cancelId: 1 }) === 0
+})
+function setAboutPanel() {
+	app.setAboutPanelOptions({
+		applicationName: 'Cephalyzer',
+		copyright: L('For education and research — not a certified medical device.', 'Für Ausbildung und Forschung – kein zugelassenes Medizinprodukt.'),
+	})
+}
+
 // ── Menu ─────────────────────────────────────────────────────────────────
 function buildMenu() {
 	const send = (command) => () => {
 		if (win) win.webContents.send('menu', command)
 		else createWindow()
 	}
-	const settings = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: send('settings') }
+	// Electron's standard items only come with English names
+	const role = (name, de) => (german ? { role: name, label: de } : { role: name })
+	const line = { type: 'separator' }
+	const settings = { label: L('Settings…', 'Einstellungen…'), accelerator: 'CmdOrCtrl+,', click: send('settings') }
+	const quit = role('quit', isMac ? 'Cephalyzer beenden' : 'Beenden')
+	const edit = german
+		? {
+				label: 'Bearbeiten',
+				submenu: [
+					role('undo', 'Widerrufen'), role('redo', 'Wiederholen'), line,
+					role('cut', 'Ausschneiden'), role('copy', 'Kopieren'), role('paste', 'Einsetzen'),
+					...(isMac ? [role('pasteAndMatchStyle', 'Einsetzen und Stil anpassen')] : []),
+					role('delete', 'Löschen'), ...(isMac ? [] : [line]), role('selectAll', 'Alles auswählen'),
+				],
+			}
+		: { role: 'editMenu' }
+	const windowMenu = german
+		? {
+				label: 'Fenster',
+				submenu: [role('minimize', 'Im Dock ablegen'), ...(isMac ? [role('zoom', 'Zoomen'), line, role('front', 'Alle nach vorne bringen')] : [role('close', 'Schließen')])],
+			}
+		: { role: 'windowMenu' }
 	const template = [
 		...(isMac
-			? [{ label: 'Cephalyzer', submenu: [{ role: 'about' }, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }]
+			? [{
+					label: 'Cephalyzer',
+					submenu: [
+						role('about', 'Über Cephalyzer'), line, settings, line, role('services', 'Dienste'), line,
+						role('hide', 'Cephalyzer ausblenden'), role('hideOthers', 'Andere ausblenden'), role('unhide', 'Alle einblenden'), line, quit,
+					],
+				}]
 			: []),
 		{
-			label: 'File',
+			label: L('File', 'Ablage'),
 			submenu: [
-				{ label: 'Open X-ray…', accelerator: 'CmdOrCtrl+O', click: send('open-image') },
-				{ label: 'Open Analysis…', accelerator: 'CmdOrCtrl+L', click: send('open-ceph') },
-				{ label: 'Choose Folder…', accelerator: 'CmdOrCtrl+Shift+O', click: send('open-folder') },
-				{ type: 'separator' },
-				{ label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
-				{ label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
-				{ label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
-				{ type: 'separator' },
-				{ label: 'Compare Analyses…', accelerator: 'CmdOrCtrl+K', click: send('compare') },
-				{ type: 'separator' },
-				...(isMac ? [{ role: 'close' }] : [settings, { type: 'separator' }, { role: 'quit' }]),
+				{ label: L('Open X-ray…', 'Röntgenbild öffnen…'), accelerator: 'CmdOrCtrl+O', click: send('open-image') },
+				{ label: L('Open Analysis…', 'Analyse öffnen…'), accelerator: 'CmdOrCtrl+L', click: send('open-ceph') },
+				{ label: L('Choose Folder…', 'Ordner wählen…'), accelerator: 'CmdOrCtrl+Shift+O', click: send('open-folder') },
+				line,
+				{ label: L('Save', 'Sichern'), accelerator: 'CmdOrCtrl+S', click: send('save') },
+				{ label: L('Save As…', 'Sichern unter…'), accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
+				{ label: L('Export…', 'Exportieren…'), accelerator: 'CmdOrCtrl+E', click: send('export') },
+				line,
+				{ label: L('Compare Analyses…', 'Analysen vergleichen…'), accelerator: 'CmdOrCtrl+K', click: send('compare') },
+				line,
+				...(isMac ? [role('close', 'Fenster schließen')] : [settings, line, quit]),
 			],
 		},
-		{ role: 'editMenu' },
-		{ label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
-		{ role: 'windowMenu' },
-		{ role: 'help', submenu: [{ label: 'Keyboard Shortcuts', click: send('shortcuts') }, { label: 'Cephalyzer on GitHub', click: () => void shell.openExternal('https://github.com/drilonmaloku96/Cephalyzer') }] },
+		edit,
+		{
+			label: L('View', 'Darstellung'),
+			submenu: [
+				role('resetZoom', 'Originalgröße'), role('zoomIn', 'Vergrößern'), role('zoomOut', 'Verkleinern'), line,
+				role('togglefullscreen', 'Vollbild ein/aus'), role('toggleDevTools', 'Entwicklerwerkzeuge'),
+			],
+		},
+		windowMenu,
+		{
+			role: 'help',
+			...(german ? { label: 'Hilfe' } : {}),
+			submenu: [
+				{ label: L('Keyboard Shortcuts', 'Tastenkürzel'), click: send('shortcuts') },
+				{ label: L('Cephalyzer on GitHub', 'Cephalyzer auf GitHub'), click: () => void shell.openExternal('https://github.com/drilonmaloku96/Cephalyzer') },
+			],
+		},
 	]
 	Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 app.whenReady().then(() => {
-	app.setAboutPanelOptions({ applicationName: 'Cephalyzer', copyright: 'For education and research — not a certified medical device.' })
+	setAboutPanel()
 	pendingFile ??= fileFromArgs(process.argv)
 	buildMenu()
 	createWindow()

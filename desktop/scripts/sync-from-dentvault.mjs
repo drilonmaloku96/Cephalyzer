@@ -1,15 +1,18 @@
 /**
- * Copies the cephalometric tool shared with DentVault into src/lib, unchanged:
+ * Copies the cephalometric tool shared with DentVault into src/lib. DentVault is only read;
+ * the one difference is the hooks for German (language.mjs), added to the copies:
  *   node scripts/sync-from-dentvault.mjs [path to DentVault]   (default ../../DentVault)
  *
  * Shared files are never edited here. What is the standalone app's own: src/views (the
  * tool and comparison screens, adapted from DentVault's two routes — port changes to those
  * by hand), src/lib/standalone, and the small stand-ins src/lib/services/{db,files}.ts,
- * src/lib/utils.ts and src/lib/i18n/index.ts.
+ * src/lib/utils.ts and src/lib/i18n (except shared.ts). New texts in DentVault need their
+ * German in src/lib/i18n/de.ts (`npm run check` lists them) or clinical-de.ts (`npm test`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withLanguage } from './language.mjs';
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const from = path.resolve(process.argv[2] ?? path.join(here, '../../DentVault'));
@@ -38,7 +41,9 @@ const files = [
 	'src/app.css',
 	'src/utif.d.ts',
 ];
-for (const f of files) write(f, read(f));
+// All read and adapted first, so a text that no longer fits leaves nothing half copied
+const copies = files.map((f) => [f, withLanguage(f, read(f))]);
+for (const [f, text] of copies) write(f, text);
 // What DentVault no longer has goes here, too
 for (const dir of ['src/lib/services/ceph', 'src/lib/components/ceph'])
 	for (const f of fs.readdirSync(path.join(here, dir))) if (!files.includes(`${dir}/${f}`)) fs.rmSync(path.join(here, dir, f));

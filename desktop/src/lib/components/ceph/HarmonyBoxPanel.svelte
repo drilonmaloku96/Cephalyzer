@@ -6,6 +6,7 @@
 	 */
 	import { HARMONY_COLUMNS, SNA_BANDS, bandPct, entryPct, harmonyLinePct, valuePct } from '$lib/services/ceph/harmony';
 	import { i18n } from '$lib/i18n';
+	import { num } from '$lib/i18n/clinical';
 
 	let {
 		values,
@@ -75,7 +76,7 @@
 				{@const p = valuePct(cur, col)}
 				{#if p !== null}
 					<rect x={cx(i) - 20} y={y(p) - 10} width="40" height="20" rx="3" class="fill-primary/10 stroke-primary" stroke-width="2">
-						<title>{col.key}: {cur}°</title>
+						<title>{col.key}: {num(cur ?? 0)}°</title>
 					</rect>
 				{/if}
 			{/if}

@@ -14,7 +14,7 @@
 	import { distance } from '$lib/services/ceph/geometry';
 	import type { CephScale } from '$lib/services/ceph/analysis';
 	import { constructionOf, normFor } from '$lib/services/ceph/analysis';
-	import { MEASUREMENT_LABELS, landmarkLabel } from '$lib/services/ceph/standard-template';
+	import { ALL_POINTS, MEASUREMENT_LABELS, landmarkLabel } from '$lib/services/ceph/standard-template';
 	import {
 		LINE_COLORS,
 		PROTECTED_LANDMARK_NAMES,
@@ -40,6 +40,7 @@
 	} from '$lib/services/ceph/templates';
 	import CephDescriptionDialog from './CephDescriptionDialog.svelte';
 	import { i18n } from '$lib/i18n';
+	import { measurementText, num, pointDescription, tr } from '$lib/i18n/clinical';
 
 	let {
 		template,
@@ -82,7 +83,7 @@
 		return confirm(msg);
 	}
 
-	const measurementLabel = (name: string) => MEASUREMENT_LABELS[name]?.label ?? name;
+	const measurementLabel = (name: string) => (MEASUREMENT_LABELS[name] ? measurementText(name, MEASUREMENT_LABELS[name].label) : name);
 	const nonFreehand = $derived(template.points.filter((p) => p.type !== 'freehand'));
 
 	// ── Points ──────────────────────────────────────────────────────────────
@@ -150,7 +151,7 @@
 
 	function removePoint(p: CephPointDef) {
 		const dep = dependentsOf(template, { points: [p.name] });
-		if (!confirmDelete(p.name, [...dep.points, ...dep.lines, ...dep.measurements.map(measurementLabel)])) return;
+		if (!confirmDelete(tr(p.name), [...dep.points.map(tr), ...dep.lines.map(tr), ...dep.measurements.map(measurementLabel)])) return;
 		deleteItems(template, { points: [p.name] });
 		onPointsDeleted?.([p.name, ...dep.points]);
 		onChange();
@@ -165,8 +166,8 @@
 		const r = constructionOf(p);
 		if (!r) return '';
 		return r.type === 'line-line'
-			? t.calcLineLineText.replace('{a}', r.lineNames[0]).replace('{b}', r.lineNames[1])
-			: t.calcPointLineText.replace('{p}', r.pointName).replace('{l}', r.lineName);
+			? t.calcLineLineText.replace('{a}', tr(r.lineNames[0])).replace('{b}', tr(r.lineNames[1]))
+			: t.calcPointLineText.replace('{p}', tr(r.pointName)).replace('{l}', tr(r.lineName));
 	}
 
 	function pointStatus(p: CephPointDef): { label: string; tone: string } | null {
@@ -252,7 +253,7 @@
 
 	function removeLine(name: string) {
 		const dep = dependentsOf(template, { lines: [name] });
-		if (!confirmDelete(name, [...dep.points, ...dep.lines, ...dep.measurements.map(measurementLabel)])) return;
+		if (!confirmDelete(tr(name), [...dep.points.map(tr), ...dep.lines.map(tr), ...dep.measurements.map(measurementLabel)])) return;
 		deleteItems(template, { lines: [name] });
 		if (dep.points.length) onPointsDeleted?.(dep.points);
 		onChange();
@@ -270,7 +271,7 @@
 		if (!pa || !pb) return '';
 		const px = distance(pa, pb);
 		return scale
-			? t.lineLengthMm.replace('{px}', String(Math.round(px))).replace('{mm}', (px / scale.scaleFactor).toFixed(1))
+			? t.lineLengthMm.replace('{px}', String(Math.round(px))).replace('{mm}', num((px / scale.scaleFactor).toFixed(1)))
 			: t.lineLength.replace('{px}', String(Math.round(px)));
 	}
 
@@ -349,7 +350,7 @@
 	function addBuiltinMeasurement(value: string, kind: 'angle' | 'distance') {
 		const added = addBuiltinWithInputs(template, value);
 		if (!added) return;
-		const items = [...added.points, ...added.lines];
+		const items = [...added.points, ...added.lines].map(tr);
 		builtinNote = items.length ? { kind, text: t.addedAlso.replace('{items}', items.join(', ')) } : null;
 		onChange();
 	}
@@ -360,11 +361,11 @@
 
 	function measurementDefinition(m: CephAngleDef | CephDistanceDef): string {
 		if (!m.isCustom) return t.builtIn;
-		if ('lineNames' in m && m.lineNames) return `${m.lineNames[0]} ∠ ${m.lineNames[1]}`;
-		if (m.type === 'three_point' && m.pointNames) return m.pointNames.join(' – ');
+		if ('lineNames' in m && m.lineNames) return `${tr(m.lineNames[0])} ∠ ${tr(m.lineNames[1])}`;
+		if (m.type === 'three_point' && m.pointNames) return m.pointNames.map(tr).join(' – ');
 		const d = m as CephDistanceDef;
-		if (d.type === 'point_line' && d.pointName && d.lineName) return `${d.pointName} → ${d.lineName}`;
-		if (d.pointNames) return `${d.pointNames[0]} – ${d.pointNames[1]}`;
+		if (d.type === 'point_line' && d.pointName && d.lineName) return `${tr(d.pointName)} → ${tr(d.lineName)}`;
+		if (d.pointNames) return `${tr(d.pointNames[0])} – ${tr(d.pointNames[1])}`;
 		return t.custom;
 	}
 
@@ -374,7 +375,7 @@
 
 	function startNormEdit(m: CephAngleDef | CephDistanceDef) {
 		const n = normFor(template, m);
-		normDraft = { value: n ? String(n.value) : '', sd: n ? String(n.deviation) : '' };
+		normDraft = { value: n ? num(n.value) : '', sd: n ? num(n.deviation) : '' };
 		normEditKey = m.name;
 	}
 
@@ -495,7 +496,7 @@
 		<select class={field} {value} onchange={(e) => set((e.currentTarget as HTMLSelectElement).value)}>
 			<option value="">{t.choose}</option>
 			{#each nonFreehand as p, i (`${i}:${p.name}`)}
-				<option value={p.name}>{p.name}{landmarkLabel(p).label !== p.name ? ` — ${landmarkLabel(p).label}` : ''}</option>
+				<option value={p.name}>{tr(p.name)}{landmarkLabel(p).label !== p.name ? ` — ${landmarkLabel(p).label}` : ''}</option>
 			{/each}
 		</select>
 	</label>
@@ -507,7 +508,7 @@
 		<select class={field} {value} onchange={(e) => set((e.currentTarget as HTMLSelectElement).value)}>
 			<option value="">{t.choose}</option>
 			{#each template.lines as l, i (`${i}:${l.name}`)}
-				<option value={l.name}>{l.name}</option>
+				<option value={l.name}>{tr(l.name)}</option>
 			{/each}
 		</select>
 	</label>
@@ -552,7 +553,7 @@
 					<div class="min-w-0 flex-1">
 						<div class="flex items-baseline gap-1.5">
 							<span class="truncate text-sm font-medium text-foreground">{measurementLabel(m.name)}</span>
-							{#if measurementLabel(m.name) !== m.name}<span class="truncate text-[11px] text-muted-foreground">{m.name}</span>{/if}
+							{#if measurementLabel(m.name) !== tr(m.name)}<span class="truncate text-[11px] text-muted-foreground">{tr(m.name)}</span>{/if}
 						</div>
 						<div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
 							<span class="rounded border border-border px-1 py-px">{m.isCustom ? t.custom : t.builtIn}</span>
@@ -569,7 +570,7 @@
 								</span>
 							{:else}
 								<button type="button" class="rounded px-1 font-mono hover:bg-muted hover:text-foreground" title={t.norm} onclick={() => startNormEdit(m)}>
-									{norm ? `${t.norm} ${t.normText.replace('{v}', String(norm.value)).replace('{sd}', String(norm.deviation))} ${unitOf(m, unit)}` : `${t.norm}: ${t.noNorm}`}
+									{norm ? `${t.norm} ${t.normText.replace('{v}', num(norm.value)).replace('{sd}', num(norm.deviation))} ${unitOf(m, unit)}` : `${t.norm}: ${t.noNorm}`}
 								</button>
 							{/if}
 						</div>
@@ -676,8 +677,8 @@
 					{#if editPointKey === p.name}
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div class="grid min-w-0 flex-1 gap-1.5 py-0.5" onkeydown={(e) => onFormKey(e, saveEditPoint, () => (editPointKey = null))}>
-							<input class={field} bind:value={editPoint.name} aria-label={t.name} use:focusOnMount disabled={PROTECTED_LANDMARK_NAMES.has(p.name)} title={PROTECTED_LANDMARK_NAMES.has(p.name) ? t.protectedHint : ''} />
-							<textarea class="{field} h-auto min-h-[44px] resize-none py-1.5" rows="2" bind:value={editPoint.hint} placeholder={t.hintPlaceholder} aria-label={t.hint}></textarea>
+							<input class={field} bind:value={() => tr(editPoint.name), (v) => (editPoint.name = v)} aria-label={t.name} use:focusOnMount disabled={PROTECTED_LANDMARK_NAMES.has(p.name)} title={PROTECTED_LANDMARK_NAMES.has(p.name) ? t.protectedHint : ''} />
+							<textarea class="{field} h-auto min-h-[44px] resize-none py-1.5" rows="2" bind:value={() => pointDescription(editPoint.from, editPoint.hint, ALL_POINTS), (v) => (editPoint.hint = v)} placeholder={t.hintPlaceholder} aria-label={t.hint}></textarea>
 							{#if editPointError}<p class="text-[11px] text-critical">{editPointError}</p>{/if}
 							<div class="flex justify-end gap-1.5">
 								<button type="button" class={smallBtn} onclick={() => (editPointKey = null)}>{i18n.t.actions.cancel}</button>
@@ -687,7 +688,7 @@
 					{:else}
 						<div class="min-w-0 flex-1 py-0.5">
 							<div class="flex flex-wrap items-center gap-1.5">
-								<span class="text-sm font-medium text-foreground">{p.name}</span>
+								<span class="text-sm font-medium text-foreground">{tr(p.name)}</span>
 								{#if label !== p.name}<span class="truncate text-[11px] text-muted-foreground">{label}</span>{/if}
 								<span class="rounded px-1.5 py-px text-[10px] font-medium {typeTone[p.type] ?? typeTone.standard}">{t.pointTypes[p.type]}</span>
 								{#if st}<span class="rounded border px-1.5 py-px text-[10px] font-medium {st.tone}">{st.label}</span>{/if}
@@ -759,7 +760,7 @@
 					{#if editLineKey === l.name}
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div class="grid min-w-0 flex-1 gap-1.5 py-0.5" onkeydown={(e) => onFormKey(e, saveEditLine, () => (editLineKey = null))}>
-								<input class={field} bind:value={editLine.name} aria-label={t.name} use:focusOnMount />
+								<input class={field} bind:value={() => tr(editLine.name), (v) => (editLine.name = v)} aria-label={t.name} use:focusOnMount />
 							{#if editLineError}<p class="text-[11px] text-critical">{editLineError}</p>{/if}
 							<div class="flex justify-end gap-1.5">
 								<button type="button" class={smallBtn} onclick={() => (editLineKey = null)}>{i18n.t.actions.cancel}</button>
@@ -779,8 +780,8 @@
 							<span class="h-1 w-4 rounded" style="background: {l.color || '#9ca3af'};"></span>
 						</button>
 						<div class="min-w-0 flex-1">
-							<div class="truncate text-sm font-medium text-foreground">{l.name}</div>
-							<div class="text-[11px] text-muted-foreground">{l.pointNames[0]} – {l.pointNames[1]}{len ? ` · ${len}` : ''}</div>
+							<div class="truncate text-sm font-medium text-foreground">{tr(l.name)}</div>
+							<div class="text-[11px] text-muted-foreground">{tr(l.pointNames[0])} – {tr(l.pointNames[1])}{len ? ` · ${len}` : ''}</div>
 						</div>
 						{#if !structureLocked}
 							<div class="flex shrink-0 items-center">
