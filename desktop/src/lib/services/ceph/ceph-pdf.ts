@@ -15,7 +15,7 @@ import { freehandMm, geometryAnchor, vertexArc, type CephScale, type ShownMeasur
 import { smoothPath, type XY } from './geometry';
 import { CALIBRATION_POINTS, landmarkCode } from './standard-template';
 import { HARMONY_COLUMNS, SNA_BANDS, bandPct, entryPct, harmonyLinePct, valuePct } from './harmony';
-import { OVERLAY_FILL, OVERLAY_STROKE, OVERLAY_STROKE_WIDTH, type CephOverlayPath } from './overlays';
+import { OVERLAY_HALO, overlayStyle, type CephOverlayPath } from './overlays';
 
 const PAGE_W = 297;
 const PAGE_H = 210;
@@ -125,17 +125,17 @@ export async function renderTracingImage(input: TracingImageInput): Promise<{ da
 	// Anatomical overlays
 	for (const o of input.overlays) {
 		const path = new Path2D(o.d);
-		ctx.save();
-		ctx.strokeStyle = OVERLAY_STROKE;
-		ctx.lineWidth = OVERLAY_STROKE_WIDTH * u;
-		ctx.lineJoin = 'round';
-		ctx.setLineDash(o.dash.map((v) => v * u));
-		if (o.filled) {
-			ctx.fillStyle = OVERLAY_FILL;
+		const s = overlayStyle(o);
+		if (s.fill) {
+			ctx.fillStyle = s.fill;
 			ctx.fill(path);
 		}
-		ctx.stroke(path);
-		ctx.restore();
+		for (const [color, width] of [[s.halo ? OVERLAY_HALO : null, s.halo], [s.stroke, s.width]] as const) {
+			if (!color) continue;
+			ctx.strokeStyle = color;
+			ctx.lineWidth = width * u;
+			ctx.stroke(path);
+		}
 	}
 
 	// Calibration bar

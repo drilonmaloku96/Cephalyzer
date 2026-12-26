@@ -15,25 +15,22 @@
 	import { i18n } from '$lib/i18n';
 	import { compareSource, readForComparison, samePatientInFolder, type ComparedAnalysis } from '$lib/standalone/store';
 	import {
-		COMPARE_COLORS,
-		NOTABLE_CHANGE,
-		alignmentUsed,
+		compareLayers,
+		compareLegend,
 		compareResults,
+		defaultCompareView,
+		isNotable,
 		renderComparisonToDataUrl,
 		resultsOf,
-		scaleMode,
 		toRenderFile,
 		trendTable,
 		type CompareSource,
-		type ComparisonAlignment,
-		type ComparisonRenderLayer,
 	} from '$lib/services/ceph/comparison';
 	import { IMAGE_H, IMAGE_W, generateComparisonPdf } from '$lib/services/ceph/comparison-pdf';
 	import FullScreenView from '$lib/components/ui/FullScreenView.svelte';
 	import '$lib/components/ceph/glass.css';
-	import CephCompareSides from '$lib/components/ceph/CephCompareSides.svelte';
+	import CephCompareWorkspace from '$lib/components/ceph/CephCompareWorkspace.svelte';
 	import CephToolIcon from '$lib/components/ceph/CephToolIcon.svelte';
-	import CephCompareCanvas from '$lib/components/ceph/CephCompareCanvas.svelte';
 	import { Button } from '$lib/components/ui/button';
 
 	const t = $derived(i18n.t.cephCompare);
@@ -59,12 +56,9 @@
 
 	let sources = $state<[CompareSource | null, CompareSource | null]>([null, null]);
 	let visible = $state([true, true]);
-	let alignment = $state<ComparisonAlignment>('NL');
-	let zoom = $state(100);
+	let view = $state(defaultCompareView());
 	let generating = $state(false);
 	let feedback = $state<{ kind: 'success' | 'error'; text: string; pdf?: string } | null>(null);
-
-	const FILE_OPTION = '__file__';
 
 	const byAge = (x: ComparedAnalysis, y: ComparedAnalysis) => x.entry.entry_date.localeCompare(y.entry.entry_date) || x.entry.id - y.entry.id;
 
@@ -124,9 +118,9 @@
 		for (const i of [0, 1]) if (sources[i]?.key === String(id)) sources[i] = null;
 	}
 
-	async function setSide(i: number, key: string) {
+	async function setSide(i: number, key: string | null) {
 		feedback = null;
-		if (key === FILE_OPTION) {
+		if (key === null) {
 			const [first] = await pickFiles();
 			if (first) sources[i] = compareSource(first);
 			return;
@@ -135,46 +129,18 @@
 		sources[i] = x ? compareSource(x) : null;
 	}
 
-	function swap() {
-		sources = [sources[1], sources[0]];
-		visible = [visible[1], visible[0]];
-	}
-
 	const labelOf = (s: CompareSource) => (s.date ? `${formatDate(s.date)} · ${s.fileName}` : s.fileName);
 	const optionLabel = (x: ComparedAnalysis) => `${formatDate(x.entry.entry_date)} · ${nameOf(x.data.file)}`;
 
-	const renderFiles = $derived(sources.map((s) => (s ? toRenderFile(s) : null)));
-	const layers = $derived<ComparisonRenderLayer[]>(
-		renderFiles.flatMap((f, i) => (f ? [{ file: f, color: COMPARE_COLORS[i], visible: visible[i] }] : [])),
-	);
-	const labels = $derived(sources.flatMap((s) => (s ? [labelOf(s)] : [])));
+	const options = $derived(analyses.map((x) => ({ key: String(x.entry.id), label: optionLabel(x) })));
 	const both = $derived(!!sources[0] && !!sources[1]);
-	const rows = $derived(both ? compareResults(resultsOf(sources[0]!), resultsOf(sources[1]!)) : []);
-
-	const legend = $derived.by(() => {
-		const files = renderFiles.filter((f): f is NonNullable<typeof f> => !!f);
-		if (files.length < 2) return [];
-		const used = alignmentUsed(files, alignment);
-		const align = alignment === 'S' ? t.legendS : used === 'NL' ? t.legendNL : used === 'SN' ? t.legendSN : t.legendNoLine;
-		const sm = scaleMode(files);
-		return [align, sm === 'mm' ? t.scaleMm : sm === 'sn' ? t.scaleSn : t.scaleOwn];
-	});
 
 	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom'];
-	const STATUS_ICON: Record<string, string> = { normal: '●', warning: '▲', alert: '⬥', none: '○' };
 	const statusTone = (s: CephMeasurementStatus | null) =>
 		s === 'normal' ? 'text-success' : s === 'warning' ? 'text-warning' : s === 'alert' ? 'text-critical' : 'text-muted-foreground';
 	const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
 	const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
 	const unitOf = unitSuffix;
-
-	const summary = $derived(
-		(['normal', 'warning', 'alert'] as const).map((s) => {
-			const a = rows.filter((r) => r.statusA === s).length;
-			const b = rows.filter((r) => r.statusB === s).length;
-			return { s, a, b, change: b - a, good: b === a ? null : s === 'normal' ? b > a : b < a };
-		}),
-	);
 
 	// ── PDF ────────────────────────────────────────────────────────────────
 	async function generatePdf() {
@@ -186,20 +152,16 @@
 		generating = true;
 		feedback = null;
 		try {
-			// Rendered at 10 px/mm of the printed size (classic used the same 160 × 95 mm frame)
-			const image = renderComparisonToDataUrl(
-				layers.filter((l) => l.visible),
-				IMAGE_W * 10,
-				IMAGE_H * 10,
-				alignment,
-			);
+			const files = [toRenderFile(a), toRenderFile(b)];
+			// What the screen shows (superimposition, structures, clicked value), always the whole tracing
+			const image = renderComparisonToDataUrl(compareLayers([a, b], files, visible, view), IMAGE_W * 12, IMAGE_H * 12, view);
 			const base64 = generateComparisonPdf({
 				patientName,
 				dateStr: formatDate(toLocalISODate()),
 				labels: [labelOf(a), labelOf(b)],
-				legend,
+				legend: compareLegend(files, view.alignment),
 				image,
-				rows,
+				rows: compareResults(resultsOf(a), resultsOf(b)),
 			});
 			await window.desktop.writeBase64(path, base64);
 			feedback = { kind: 'success', text: t.generated.replace('{file}', nameOf(path)), pdf: path };
@@ -247,7 +209,7 @@
 	const card = 'ceph-glass solid overflow-hidden';
 </script>
 
-<FullScreenView open={true} class="ceph-ui ceph-tone-compare" title="{t.title}{patientName ? ` — ${patientName}` : ''}" {onClose}>
+<FullScreenView open={true} scroll={false} class="ceph-ui ceph-tone-compare" title="{t.title}{patientName ? ` — ${patientName}` : ''}" {onClose}>
 	{#snippet icon()}<CephToolIcon tool="compare" />{/snippet}
 	{#snippet actions()}
 		<div class="flex overflow-hidden rounded-[11px] border border-border [&>button]:!rounded-none" role="tablist">
@@ -269,149 +231,37 @@
 			{#if feedback}<p class="text-xs text-critical">{feedback.text}</p>{/if}
 		</div>
 	{:else if mode === 'two'}
-		<div class="mx-auto flex max-w-[1400px] flex-col gap-4 p-4">
-			{#if patientNames.length > 1}
-				<p class="rounded-md border border-warning/40 bg-warning-light/50 px-3 py-2 text-xs text-warning">{ta.differentPatients.replace('{names}', patientNames.join(' · '))}</p>
-			{/if}
-			<CephCompareSides {sources} bind:visible onSwap={swap}>
-				{#snippet picker(i)}
-					<select
-						class="h-9 w-full rounded-xl border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary/60"
-						aria-label={i === 0 ? t.first : t.second}
-						value={sources[i]?.key ?? ''}
-						onchange={(e) => {
-							const el = e.currentTarget as HTMLSelectElement;
-							const picked = el.value;
-							// The list keeps showing what is compared until a file was chosen
-							if (picked === FILE_OPTION) el.value = sources[i]?.key ?? '';
-							void setSide(i, picked);
-						}}
-					>
-						<option value="">{t.choose}</option>
-						{#each analyses as x (x.entry.id)}
-							<option value={String(x.entry.id)}>{optionLabel(x)}</option>
-						{/each}
-						<option value={FILE_OPTION}>{t.fromFile}</option>
-					</select>
-				{/snippet}
-			</CephCompareSides>
-			{#if analyses.length < 2}
-				<p class="text-xs text-muted-foreground">{t.onlyOne}</p>
-			{/if}
-			<div class="grid items-start gap-4 lg:grid-cols-[1fr_300px]">
-				<div class="h-[58vh] min-h-[340px]">
-					<CephCompareCanvas {layers} {alignment} bind:zoom {labels} {legend} />
-				</div>
-				<aside class="flex flex-col gap-3">
-					<section class="{card} p-3">
-						<h3 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.superimposition}</h3>
-						<p class="mb-2 text-[11px] text-muted-foreground">{t.superimpositionHint}</p>
-						{#each [{ k: 'NL', label: t.alignNL }, { k: 'SN', label: t.alignSN }, { k: 'S', label: t.alignS }] as const as o (o.k)}
-							<label class="flex cursor-pointer items-center gap-2 py-1 text-xs text-foreground">
-								<input type="radio" name="ceph-align" value={o.k} bind:group={alignment} class="accent-primary" />
-								{o.label}
-							</label>
-						{/each}
-					</section>
-					<section class="{card} p-3">
-						<div class="mb-1 flex items-center justify-between text-xs">
-							<span class="font-semibold uppercase tracking-wide text-muted-foreground">{t.zoom}</span>
-							<span class="tabular-nums text-foreground">{zoom}%</span>
-						</div>
-						<input type="range" min="25" max="300" step="5" bind:value={zoom} class="w-full accent-primary" aria-label={t.zoom} />
-						<div class="flex justify-between text-[10px] text-muted-foreground"><span>25%</span><span>300%</span></div>
-					</section>
-					{#if feedback}
-						<p class="text-xs {feedback.kind === 'success' ? 'text-success' : 'text-critical'}">
-							{feedback.text}
-							{#if feedback.pdf}
-								{@const pdf = feedback.pdf}
-								<button type="button" class="ml-1 font-medium text-primary hover:underline" onclick={() => window.desktop.openPath(pdf)}>{i18n.t.export.openPdf}</button>
-							{/if}
-						</p>
-					{/if}
-				</aside>
-			</div>
-
-			<!-- Measurements side by side (classic's comparison table) -->
-			<section class={card}>
-				<div class="border-b border-border px-4 py-3">
-					<h2 class="text-sm font-semibold text-foreground">{t.measurements}</h2>
-					<p class="text-xs text-muted-foreground">{both ? t.measurementsHint : t.needTwo}</p>
-				</div>
-				{#if both && !rows.length}
-					<p class="px-4 py-6 text-center text-sm text-muted-foreground">{t.noMeasurements}</p>
-				{:else if both}
-					<div class="overflow-x-auto">
-						<table class="w-full text-xs">
-							<thead>
-								<tr class="border-b border-border text-left text-muted-foreground">
-									<th class="px-4 py-2 font-medium">{t.colMeasurement}</th>
-									<th class="px-2 py-2 text-center font-medium">{t.colNorm}</th>
-									<th class="px-2 py-2 text-center font-medium"><span class="mr-1 inline-block h-1 w-3 rounded align-middle" style="background: {COMPARE_COLORS[0]};"></span>{labels[0]}</th>
-									<th class="px-2 py-2 text-center font-medium">{t.colVsNorm}</th>
-									<th class="px-2 py-2 text-center font-medium"><span class="mr-1 inline-block h-1 w-3 rounded align-middle" style="background: {COMPARE_COLORS[1]};"></span>{labels[1]}</th>
-									<th class="px-2 py-2 text-center font-medium">{t.colVsNorm}</th>
-									<th class="px-4 py-2 text-center font-medium">{t.colChange}</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each GROUPS as g (g)}
-									{@const groupRows = rows.filter((r) => r.group === g)}
-									{#if groupRows.length}
-										<tr><td colspan="7" class="bg-muted/30 px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary">{tc.groups[g]}</td></tr>
-										{#each groupRows as r (r.key)}
-											<tr class="border-b border-border/50 last:border-b-0 hover:bg-muted/30">
-												<td class="px-4 py-1.5 text-foreground">{r.label}</td>
-												<td class="px-2 py-1.5 text-center font-mono text-muted-foreground">{r.norm !== null ? `${fmt(r.norm)}${unitOf(r.unit)} ± ${fmt(r.sd ?? 0)}` : '—'}</td>
-												{#each [[r.a, r.statusA], [r.b, r.statusB]] as const as [v, s], k (k)}
-													<td class="px-2 py-1.5 text-center font-mono {statusTone(s)}">
-														{#if v !== null}<span class="mr-1">{STATUS_ICON[s ?? 'none']}</span>{fmt(v)}{unitOf(r.unit)}{:else}—{/if}
-													</td>
-													<td class="px-2 py-1.5 text-center font-mono {statusTone(s)}">{v !== null && r.norm !== null ? `${signed(v - r.norm)}${unitOf(r.unit)}` : '—'}</td>
-												{/each}
-												<td class="px-4 py-1.5 text-center font-mono {r.diff !== null && Math.abs(r.diff) > NOTABLE_CHANGE ? 'font-semibold text-warning' : 'text-foreground'}">{r.diff !== null ? `${signed(r.diff)}${unitOf(r.unit)}` : '—'}</td>
-											</tr>
-										{/each}
-									{/if}
-								{/each}
-							</tbody>
-						</table>
-					</div>
-					<div class="flex flex-wrap items-start gap-4 border-t border-border px-4 py-3">
-						<div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
-							{#each ['normal', 'warning', 'alert', 'none'] as const as s (s)}
-								<span class="flex items-center gap-1 {statusTone(s === 'none' ? null : s)}">{STATUS_ICON[s]} <span class="text-muted-foreground">{t.statusLegend[s]}</span></span>
-							{/each}
-						</div>
-						<div class="ml-auto">
-							<div class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t.summary}</div>
-							<div class="flex gap-2">
-								{#each summary as c (c.s)}
-									<div class="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px]">
-										<div class="font-medium {statusTone(c.s)}">{STATUS_ICON[c.s]} {t.statusLegend[c.s]}</div>
-										<div class="tabular-nums text-muted-foreground">1: {c.a} · 2: {c.b} · <span class={c.good === true ? 'text-success' : c.good === false ? 'text-critical' : ''}>{c.change > 0 ? '+' : ''}{c.change}</span></div>
-									</div>
-								{/each}
-							</div>
-						</div>
-					</div>
+		<CephCompareWorkspace bind:sources bind:visible bind:view {options} onPick={setSide}>
+			{#snippet note()}
+				{#if patientNames.length > 1}
+					<p class="shrink-0 rounded-xl border border-warning/40 bg-warning-light/50 px-3 py-1.5 text-xs text-warning">{ta.differentPatients.replace('{names}', patientNames.join(' · '))}</p>
 				{/if}
-			</section>
-		</div>
+				{#if feedback}
+					<p role="status" class="ceph-glass solid flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs {feedback.kind === 'success' ? 'text-success' : 'text-critical'}">
+						{feedback.text}
+						{#if feedback.pdf}
+							{@const pdf = feedback.pdf}
+							<button type="button" class="font-medium text-primary hover:underline" onclick={() => window.desktop.openPath(pdf)}>{i18n.t.export.openPdf}</button>
+						{/if}
+						<button type="button" class="ml-auto px-1 text-muted-foreground hover:text-foreground" aria-label={i18n.t.actions.close} onclick={() => (feedback = null)}>✕</button>
+					</p>
+				{/if}
+				{#if analyses.length < 2}<p class="shrink-0 px-1 text-xs text-muted-foreground">{t.onlyOne}</p>{/if}
+			{/snippet}
+		</CephCompareWorkspace>
 	{:else}
 		<!-- Measurements over time -->
-		<div class="mx-auto flex max-w-[1400px] flex-col gap-3 p-4">
+		<div class="mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-3 p-4">
 			<div>
 				<h2 class="text-sm font-semibold text-foreground">{t.trendTitle}</h2>
 				<p class="text-xs text-muted-foreground">{analyses.length < 2 ? t.trendNeedTwo : t.trendHint}</p>
 			</div>
 			{#if trend.columns.length}
-				<section class="{card} overflow-x-auto">
+				<section class="{card} min-h-0 !overflow-auto">
 					<table class="w-full text-xs">
 						<thead>
-							<tr class="border-b border-border text-left align-bottom text-muted-foreground">
-								<th class="sticky left-0 z-10 bg-card px-4 py-2 font-medium">{t.colMeasurement}</th>
+							<tr class="text-left align-bottom text-muted-foreground [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:border-b [&>th]:border-border [&>th]:bg-card">
+								<th class="left-0 !z-20 px-4 py-2 font-medium">{t.colMeasurement}</th>
 								<th class="px-2 py-2 text-center font-medium">{t.colNorm}</th>
 								{#each trend.columns as c, i (c.entryId)}
 									<th class="min-w-[92px] px-2 py-2 text-center font-medium">
@@ -455,7 +305,7 @@
 													</svg>
 												{/if}
 											</td>
-											<td class="px-4 py-1.5 text-center font-mono {r.change !== null && Math.abs(r.change) > NOTABLE_CHANGE ? 'font-semibold text-warning' : 'text-foreground'}">{r.change !== null ? `${signed(r.change)}${unitOf(r.unit)}` : '—'}</td>
+											<td class="px-4 py-1.5 text-center font-mono {isNotable(r.change) ? 'font-bold text-foreground' : 'text-muted-foreground'}">{r.change !== null ? `${signed(r.change)}${unitOf(r.unit)}` : '—'}</td>
 										</tr>
 									{/each}
 								{/if}

@@ -22,7 +22,7 @@
 		DEFAULT_CALIBRATION_MM,
 	} from '$lib/services/ceph/analysis';
 	import { CALIBRATION_POINTS, MEASUREMENT_LABELS, landmarkCode } from '$lib/services/ceph/standard-template';
-	import { OVERLAY_KEYS, OVERLAY_REQUIRES, buildOverlays, type CephOverlayKey } from '$lib/services/ceph/overlays';
+	import { OVERLAY_KEYS, OVERLAY_REQUIRES, buildOverlays, overlayStyle, type CephOverlayKey } from '$lib/services/ceph/overlays';
 	import type { XY } from '$lib/services/ceph/geometry';
 	import type { EmbeddedImage } from '$lib/services/ceph/ceph-file';
 	import { prepareEmbeddedImage, saveAnalysis, type OpenedAnalysis } from '$lib/standalone/store';
@@ -1075,7 +1075,7 @@
 										{@const missing = OVERLAY_REQUIRES[key].filter((n) => !points.has(n))}
 										<label class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-neutral-800 {layers.overlays ? '' : 'opacity-50'}">
 											<input type="checkbox" bind:checked={overlayVisibility[key]} class="accent-primary" />
-											<span class="h-0.5 w-4 shrink-0 rounded bg-[rgba(59,130,246,0.9)]"></span>
+											<span class="h-0.5 w-4 shrink-0 rounded" style="background: {overlayStyle({ key, kind: 'line' }).stroke};"></span>
 											<span class="truncate">{t.overlayNames[key]}</span>
 											{#if missing.length}
 												<span class="ml-auto shrink-0 text-[10px] text-neutral-500">{t.overlayNeeds.replace('{names}', missing.map(landmarkCode).join(', '))}</span>
@@ -1083,6 +1083,7 @@
 										</label>
 									{/each}
 								</div>
+								<p class="mt-1 border-t border-neutral-700/60 px-1.5 pt-1.5 text-[10px] leading-snug text-neutral-400">{t.overlaysNote}</p>
 							</div>
 						{/if}
 						{#if shown.length}

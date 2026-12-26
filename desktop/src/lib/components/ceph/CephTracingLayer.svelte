@@ -12,7 +12,7 @@
 	import type { CephScale, ShownMeasurement } from '$lib/services/ceph/analysis';
 	import { freehandMm, geometryAnchor, vertexArc } from '$lib/services/ceph/analysis';
 	import { CALIBRATION_POINTS, landmarkCode } from '$lib/services/ceph/standard-template';
-	import { OVERLAY_FILL, OVERLAY_STROKE, OVERLAY_STROKE_WIDTH, type CephOverlayPath } from '$lib/services/ceph/overlays';
+	import { OVERLAY_HALO, overlayStyle, type CephOverlayPath } from '$lib/services/ceph/overlays';
 
 	let {
 		naturalWidth,
@@ -248,19 +248,18 @@
 		<path d={softPath} fill="none" stroke="rgba(255,255,255,0.75)" stroke-width={1.5 * px} />
 	{/if}
 
-	<!-- Anatomical overlays (classic look: blue outlines, light fill, per-structure dashes) -->
-	{#each overlays as o (o.key)}
-		<path
-			d={o.d}
-			fill={o.filled ? OVERLAY_FILL : 'none'}
-			stroke={OVERLAY_STROKE}
-			stroke-width={OVERLAY_STROKE_WIDTH * px}
-			stroke-dasharray={o.dash.length ? o.dash.map((v) => v * px).join(' ') : undefined}
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			opacity="0.9"
-		/>
-	{/each}
+	<!-- Anatomical overlays; the inner <svg> cuts them off at the edge of the film -->
+	{#if overlays.length}
+		<svg x="0" y="0" width={naturalWidth} height={naturalHeight} overflow="hidden" stroke-linecap="round" stroke-linejoin="round">
+			{#each overlays as o, i (i)}
+				{@const s = overlayStyle(o)}
+				{#if s.halo}
+					<path d={o.d} fill="none" stroke={OVERLAY_HALO} stroke-width={s.halo * px} />
+				{/if}
+				<path d={o.d} fill={s.fill ?? 'none'} stroke={s.stroke ?? 'none'} stroke-width={s.width * px} />
+			{/each}
+		</svg>
+	{/if}
 
 	<!-- Calibration bar (classic look: thin white line, end caps, "25mm" in a dark pill) -->
 	{#if calib && scale && (layers.points || layers.lines)}

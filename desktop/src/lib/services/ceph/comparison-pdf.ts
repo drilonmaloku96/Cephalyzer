@@ -1,251 +1,187 @@
 /**
- * Cephalometric comparison report — A4 portrait (jsPDF), after classic Cephalyzer's
- * comparison export: header, superimposed tracings (white background, solid lines) with a
- * colour legend, the side-by-side measurement table (grouped like the ceph report; header
- * repeated on new pages) and the status summary. All text goes through pdfText().
+ * Cephalometric comparison report — A4 landscape (jsPDF), laid out like the analysis report:
+ * superimposed tracings on the left from top to bottom, on the right title, both analyses in
+ * their colours, the striped table and the status summary. The largest type that fits one page;
+ * a longer table continues on the next. All text goes through pdfText().
  */
 import { unitSuffix } from '$lib/services/ceph/units';
 import { jsPDF } from 'jspdf';
 import type { CephMeasurementGroup, CephMeasurementStatus } from '$lib/types';
 import { pdfText } from '$lib/services/pdf-text';
 import { i18n } from '$lib/i18n';
-import { COMPARE_COLORS, NOTABLE_CHANGE, type ComparisonRow } from './comparison';
+import { COMPARE_COLORS, SAME_COLOR, compareSummary, isNotable, type ComparisonRow } from './comparison';
 
-const PAGE_W = 210;
-const PAGE_H = 297;
-const MARGIN = 15;
+const PAGE_W = 297;
+const PAGE_H = 210;
+const MARGIN = 12;
+const GAP = 6;
 
 export interface ComparisonPdfInput {
 	patientName: string;
 	dateStr: string;
 	labels: [string, string];
-	/** "Superimposition: …" and scale lines under the title. */
+	/** Superimposition and scale, printed under the two analyses. */
 	legend: string[];
 	/** PNG data URL of the superimposed tracings (aspect IMAGE_W : IMAGE_H). */
 	image: string | null;
 	rows: ComparisonRow[];
 }
 
-/** Size of the rendered tracing image in mm (classic: 160 × 95). */
-export const IMAGE_W = 160;
-export const IMAGE_H = 95;
+/** Size of the rendered tracing image in mm. */
+export const IMAGE_W = 132;
+export const IMAGE_H = PAGE_H - MARGIN * 2;
 
-const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+type Rgb = [number, number, number];
+const INK: Rgb = [20, 20, 20];
+const GREY: Rgb = [105, 105, 105];
+const hex = (h: string): Rgb => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
-const unit = (r: ComparisonRow) => unitSuffix(r.unit);
 const signed = (v: number) => `${v > 0 ? '+' : ''}${fmt(v)}`;
-
-function statusColor(doc: jsPDF, s: CephMeasurementStatus | null) {
-	if (s === 'alert') doc.setTextColor(190, 60, 50);
-	else if (s === 'warning') doc.setTextColor(180, 125, 30);
-	else if (s === 'normal') doc.setTextColor(30, 130, 80);
-	else doc.setTextColor(0, 0, 0);
-}
+const statusRgb = (s: CephMeasurementStatus | null): Rgb => (s === 'alert' ? [190, 60, 50] : s === 'warning' ? [170, 112, 20] : s === 'normal' ? [25, 120, 75] : INK);
 
 /** Returns the PDF as base64 without a data: prefix. */
 export function generateComparisonPdf(input: ComparisonPdfInput): string {
 	const t = i18n.t.cephCompare;
 	const tc = i18n.t.ceph;
 	const T = (s: string) => pdfText(s);
-	const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-	const bottom = PAGE_H - MARGIN - 6;
+	const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+	const bottom = PAGE_H - MARGIN;
+	const x0 = MARGIN + IMAGE_W + GAP;
+	const width = PAGE_W - MARGIN - x0;
+	const right = x0 + width;
 
-	function header(cont: boolean): number {
-		let y = MARGIN;
-		doc.setFont('helvetica', 'bold');
-		doc.setFontSize(cont ? 10 : 13);
-		doc.setTextColor(0, 0, 0);
-		doc.text(T(input.patientName || ''), MARGIN, y);
-		doc.setFont('helvetica', 'normal');
-		doc.setFontSize(cont ? 9 : 11);
-		doc.text(T(input.dateStr), PAGE_W - MARGIN, y, { align: 'right' });
-		if (!cont) {
-			y += 5.5;
-			doc.setFontSize(9.5);
-			doc.setTextColor(110, 110, 110);
-			doc.text(T(t.pdfTitle), MARGIN, y);
-			doc.setTextColor(0, 0, 0);
+	const text = (s: string, x: number, y: number, o: { size: number; rgb?: Rgb; bold?: boolean; align?: 'left' | 'right'; max?: number }) => {
+		doc.setFont('helvetica', o.bold ? 'bold' : 'normal');
+		doc.setFontSize(o.size);
+		doc.setTextColor(...(o.rgb ?? INK));
+		let line = T(s);
+		if (o.max && doc.getTextWidth(line) > o.max) {
+			while (line.length > 4 && doc.getTextWidth(`${line}...`) > o.max) line = line.slice(0, -1);
+			line += '...';
 		}
-		doc.setDrawColor(180, 180, 180);
-		doc.setLineWidth(0.3);
-		doc.line(MARGIN, y + 3.5, PAGE_W - MARGIN, y + 3.5);
-		return y + 10;
+		doc.text(line, x, y, { align: o.align ?? 'left', baseline: 'middle' });
+	};
+
+	// ── Tracings ──
+	if (input.image) doc.addImage(input.image, 'PNG', MARGIN, MARGIN, IMAGE_W, IMAGE_H, undefined, 'FAST');
+	doc.setDrawColor(190, 190, 190);
+	doc.setLineWidth(0.2);
+	doc.rect(MARGIN, MARGIN, IMAGE_W, IMAGE_H);
+
+	// ── Title and the two analyses ──
+	let y = MARGIN + 3;
+	text(t.pdfTitle, x0, y, { size: 13, bold: true });
+	text(input.dateStr, right, y, { size: 9, align: 'right' });
+	y += 6.5;
+	if (input.patientName) {
+		text(input.patientName, x0, y, { size: 10, bold: true, max: width });
+		y += 5.5;
 	}
-
-	let y = header(false);
-
-	// Legend: colour swatch + label per analysis, then the superimposition lines
-	doc.setFontSize(8.5);
-	input.labels.forEach((label, i) => {
-		const x = MARGIN + i * 90;
-		doc.setFillColor(...hex(COMPARE_COLORS[i]));
-		doc.rect(x, y - 2.2, 6, 1.8, 'F');
-		doc.setTextColor(0, 0, 0);
-		doc.text(T(`${i + 1}: ${label}`), x + 8, y, { maxWidth: 80 });
-	});
-	y += 4.5;
-	doc.setTextColor(100, 100, 100);
-	doc.setFontSize(8);
-	for (const line of input.legend) {
-		doc.text(T(line), MARGIN, y);
-		y += 3.8;
-	}
-	doc.setTextColor(0, 0, 0);
-	y += 1.5;
-
-	if (input.image) {
-		const x = (PAGE_W - IMAGE_W) / 2;
-		doc.addImage(input.image, 'PNG', x, y, IMAGE_W, IMAGE_H, undefined, 'FAST');
-		doc.setDrawColor(190, 190, 190);
-		doc.setLineWidth(0.2);
-		doc.rect(x, y, IMAGE_W, IMAGE_H);
-		y += IMAGE_H + 8;
+	const key = (label: string, color: string, rgb?: Rgb) => {
+		doc.setFillColor(...hex(color));
+		doc.roundedRect(x0, y - 0.6, 7, 1.2, 0.6, 0.6, 'F');
+		text(label, x0 + 9, y, { size: 8.5, rgb, max: width - 9 });
+		y += 4.3;
+	};
+	input.labels.forEach((label, i) => key(`${i + 1}: ${label}`, COMPARE_COLORS[i]));
+	key(t.same, SAME_COLOR, GREY);
+	if (input.legend.length) {
+		text(input.legend.join(' · '), x0, y, { size: 7.5, rgb: GREY, max: width });
+		y += 4;
 	}
 
 	// ── Table ──
-	const width = PAGE_W - MARGIN * 2;
-	const col = {
-		name: MARGIN,
-		norm: MARGIN + width * 0.3,
-		a: MARGIN + width * 0.46,
-		aVs: MARGIN + width * 0.57,
-		b: MARGIN + width * 0.69,
-		bVs: MARGIN + width * 0.8,
-		diff: MARGIN + width * 0.92,
+	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom'];
+	const groups = GROUPS.map((g) => ({ g, rows: input.rows.filter((r) => r.group === g) })).filter((x) => x.rows.length);
+	const PAD = 1.6;
+	/** Right edges of the number columns; the name takes what is left. */
+	const ends = [0, 17, 32, 45, 60].map((d) => right - PAD - d);
+	const [cDiff, cBvs, cB, cAvs, cA] = ends;
+	const cNorm = cA - 15;
+	const nameW = cNorm - 21 - x0;
+	const SUMMARY_H = 21;
+	const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
+	/** Row heights for the space there is: between 5.4 mm (roomy) and 3.7 mm (still legible). */
+	const rowH = Math.max(3.7, Math.min(5.4, (bottom - y - SUMMARY_H) / (rowCount + 1.15 + groups.length * 0.95)));
+	const size = Math.min(8.4, rowH * 1.75);
+	let segTop = y;
+
+	const head = () => {
+		segTop = y;
+		const h = rowH * 1.15;
+		doc.setFillColor(38, 66, 64);
+		doc.rect(x0, y, width, h, 'F');
+		const white: Rgb = [255, 255, 255];
+		const m = y + h / 2;
+		text(t.colMeasurement, x0 + PAD, m, { size, bold: true, rgb: white });
+		for (const [label, x] of [[t.colNorm, cNorm], ['1', cA], [t.colVsNorm, cAvs], ['2', cB], [t.colVsNorm, cBvs], [t.colChange, cDiff]] as const)
+			text(label, x, m, { size, bold: true, rgb: white, align: 'right' });
+		y += h;
+	};
+	const close = () => {
+		doc.setDrawColor(150, 160, 158);
+		doc.setLineWidth(0.25);
+		doc.rect(x0, segTop, width, y - segTop);
+	};
+	const newPage = () => {
+		doc.addPage('a4', 'landscape');
+		y = MARGIN + 3;
+		text(input.patientName || t.pdfTitle, x0, y, { size: 10, bold: true, max: width - 30 });
+		text(input.dateStr, right, y, { size: 9, align: 'right' });
+		y += 5;
 	};
 
-	function tableHead() {
-		doc.setFont('helvetica', 'bold');
-		doc.setFontSize(8);
-		doc.setTextColor(90, 90, 90);
-		doc.text(T(t.colMeasurement), col.name, y);
-		doc.text(T(t.colNorm), col.norm, y);
-		doc.text(T('1'), col.a, y);
-		doc.text(T(t.colVsNorm), col.aVs, y);
-		doc.text(T('2'), col.b, y);
-		doc.text(T(t.colVsNorm), col.bVs, y);
-		doc.text(T(t.colChange), col.diff, y);
-		doc.setDrawColor(200, 200, 200);
-		doc.setLineWidth(0.2);
-		doc.line(MARGIN, y + 1.6, MARGIN + width, y + 1.6);
-		doc.setTextColor(0, 0, 0);
-		y += 5.5;
-	}
-
-	function ensure(h: number) {
-		if (y + h <= bottom) return;
-		doc.addPage('a4', 'portrait');
-		y = header(true);
-		tableHead();
-	}
-
-	if (y + 20 > bottom) {
-		doc.addPage('a4', 'portrait');
-		y = header(true);
-	}
-	doc.setFont('helvetica', 'bold');
-	doc.setFontSize(11);
-	doc.text(T(t.measurements), MARGIN, y);
-	y += 6;
-	tableHead();
-
-	const GROUPS: CephMeasurementGroup[] = ['skeletal', 'dental', 'soft_tissue', 'custom'];
-	for (const g of GROUPS) {
-		const rows = input.rows.filter((r) => r.group === g);
-		if (!rows.length) continue;
-		ensure(10);
-		doc.setFont('helvetica', 'bold');
-		doc.setFontSize(7.5);
-		doc.setTextColor(18, 122, 111);
-		doc.text(T(tc.groups[g].toUpperCase()), MARGIN, y);
-		doc.setTextColor(0, 0, 0);
-		y += 4;
+	if (groups.length) head();
+	for (const { g, rows } of groups) {
+		const breakIfNeeded = (h: number) => {
+			if (y + h <= bottom) return;
+			close();
+			newPage();
+			head();
+		};
+		const band = rowH * 0.95;
+		breakIfNeeded(band + rowH);
+		doc.setFillColor(203, 221, 217);
+		doc.rect(x0, y, width, band, 'F');
+		text(tc.groups[g].toUpperCase(), x0 + PAD, y + band / 2, { size: size * 0.9, bold: true, rgb: [14, 78, 71] });
+		y += band;
 		rows.forEach((r, i) => {
-			ensure(5);
+			breakIfNeeded(rowH);
 			if (i % 2 === 1) {
-				doc.setFillColor(245, 245, 245);
-				doc.rect(MARGIN, y - 3.4, width, 4.8, 'F');
+				doc.setFillColor(229, 236, 235);
+				doc.rect(x0, y, width, rowH, 'F');
 			}
-			doc.setFont('helvetica', 'normal');
-			doc.setFontSize(8.5);
-			doc.setTextColor(0, 0, 0);
-			doc.text(T(r.label), col.name, y, { maxWidth: col.norm - col.name - 1.5 });
-			doc.setTextColor(100, 100, 100);
-			if (r.norm !== null) doc.text(T(`${fmt(r.norm)}${unit(r)} ± ${fmt(r.sd ?? 0)}`), col.norm, y);
-			doc.setFont('helvetica', 'bold');
-			for (const [v, s, x, xVs] of [
-				[r.a, r.statusA, col.a, col.aVs],
-				[r.b, r.statusB, col.b, col.bVs],
-			] as const) {
-				if (v === null) {
-					doc.setTextColor(150, 150, 150);
-					doc.text('-', x, y);
-					continue;
-				}
-				statusColor(doc, s);
-				doc.text(T(`${fmt(v)}${unit(r)}`), x, y);
-				if (r.norm !== null) {
-					doc.setFont('helvetica', 'normal');
-					doc.text(T(signed(v - r.norm)), xVs, y);
-					doc.setFont('helvetica', 'bold');
-				}
+			const m = y + rowH / 2;
+			const unit = unitSuffix(r.unit);
+			text(r.label, x0 + PAD, m, { size, max: nameW });
+			text(r.norm !== null ? `${fmt(r.norm)}${unit} ± ${fmt(r.sd ?? 0)}` : '-', cNorm, m, { size, rgb: GREY, align: 'right' });
+			for (const [v, s, x, xVs] of [[r.a, r.statusA, cA, cAvs], [r.b, r.statusB, cB, cBvs]] as const) {
+				text(v === null ? '-' : `${fmt(v)}${unit}`, x, m, { size, bold: v !== null, rgb: v === null ? GREY : statusRgb(s), align: 'right' });
+				if (v !== null && r.norm !== null) text(signed(v - r.norm), xVs, m, { size: size * 0.92, rgb: statusRgb(s), align: 'right' });
 			}
-			doc.setFont('helvetica', r.diff !== null && Math.abs(r.diff) > NOTABLE_CHANGE ? 'bold' : 'normal');
-			if (r.diff !== null && Math.abs(r.diff) > NOTABLE_CHANGE) doc.setTextColor(180, 125, 30);
-			else doc.setTextColor(0, 0, 0);
-			doc.text(r.diff === null ? '-' : T(`${signed(r.diff)}${unit(r)}`), col.diff, y);
-			doc.setTextColor(0, 0, 0);
-			y += 4.8;
+			text(r.diff === null ? '-' : `${signed(r.diff)}${unit}`, cDiff, m, { size, bold: isNotable(r.diff), rgb: isNotable(r.diff) ? INK : GREY, align: 'right' });
+			y += rowH;
 		});
-		y += 1.5;
 	}
+	if (groups.length) close();
 
-	// ── Status summary (classic's cards) — own page break, no table header ──
-	if (y + 32 > bottom) {
-		doc.addPage('a4', 'portrait');
-		y = header(true);
-	}
-	y += 3;
-	doc.setFont('helvetica', 'bold');
-	doc.setFontSize(10);
-	doc.text(T(t.summary), MARGIN, y);
-	y += 4;
-	const cards: { s: CephMeasurementStatus; label: string; up: boolean }[] = [
-		{ s: 'normal', label: t.statusLegend.normal, up: true },
-		{ s: 'warning', label: t.statusLegend.warning, up: false },
-		{ s: 'alert', label: t.statusLegend.alert, up: false },
-	];
-	cards.forEach((c, i) => {
-		const x = MARGIN + i * 58;
-		const n1 = input.rows.filter((r) => r.statusA === c.s).length;
-		const n2 = input.rows.filter((r) => r.statusB === c.s).length;
-		const change = n2 - n1;
-		doc.setFillColor(242, 242, 242);
-		doc.roundedRect(x, y, 52, 20, 2, 2, 'F');
-		doc.setFont('helvetica', 'bold');
-		doc.setFontSize(8);
-		statusColor(doc, c.s);
+	// ── Status summary ──
+	if (y + SUMMARY_H > bottom + 0.5) newPage();
+	y += 5;
+	text(t.summary, x0, y, { size: 8.5, bold: true });
+	['1', '2', t.colChange].forEach((label, i) => text(label, x0 + 62 + i * 18, y, { size: 8, bold: true, rgb: GREY, align: 'right' }));
+	for (const c of compareSummary(input.rows)) {
+		y += 4.2;
 		// jsPDF's standard fonts have no "≤"
-		doc.text(T(c.label.replace('≤', '<=')), x + 3, y + 5);
-		doc.setTextColor(0, 0, 0);
-		doc.setFont('helvetica', 'normal');
-		doc.text(T(`1: ${n1}   2: ${n2}`), x + 3, y + 10.5);
-		const good = change === 0 ? null : c.up ? change > 0 : change < 0;
-		if (good === true) doc.setTextColor(30, 130, 80);
-		else if (good === false) doc.setTextColor(190, 60, 50);
-		doc.text(T(`${t.summaryChange}: ${change > 0 ? '+' : ''}${change}`), x + 3, y + 16);
-		doc.setTextColor(0, 0, 0);
-	});
+		text(t.statusLegend[c.s].replace('≤', '<='), x0, y, { size: 8, rgb: statusRgb(c.s) });
+		[c.a, c.b].forEach((n, i) => text(String(n), x0 + 62 + i * 18, y, { size: 8, align: 'right' }));
+		text(signed(c.change), x0 + 98, y, { size: 8, bold: c.change !== 0, rgb: c.good === null ? GREY : statusRgb(c.good ? 'normal' : 'alert'), align: 'right' });
+	}
 
-	// Page numbers
 	const pages = doc.getNumberOfPages();
 	for (let p = 1; p <= pages; p++) {
 		doc.setPage(p);
-		doc.setFont('helvetica', 'normal');
-		doc.setFontSize(8);
-		doc.setTextColor(140, 140, 140);
-		doc.text(T(tc.pdf.page.replace('{n}', String(p)).replace('{total}', String(pages))), PAGE_W - MARGIN, PAGE_H - MARGIN + 2, { align: 'right' });
+		text(tc.pdf.page.replace('{n}', String(p)).replace('{total}', String(pages)), right, PAGE_H - MARGIN + 6, { size: 8, rgb: [140, 140, 140], align: 'right' });
 	}
-
 	return doc.output('datauristring').split(',')[1];
 }
